@@ -555,6 +555,15 @@ def capacidade(user: Colaborador = Depends(exigir_acesso), db: Session = Depends
     mon_min, mon_h = num(p, "cobertura_min_monitoramento"), num(p, "horas_semana_monitoramento")
     mon["cobertura_min"] = mon_min
     mon["precisa"] = math.ceil(mon_min * 24 * 7 / mon_h / (1 - abs_pct / 100) - 0.05) if mon_min > 0 and mon_h > 0 else 0
+    for sg in segmentos:       # mínimo de pessoas simultâneas automático: pelo horário dos colaboradores (parâmetro em 0)
+        sg["cobertura_auto"] = False
+        if not sg["cobertura_min"]:
+            pess = [c for c in ativos if c.equipe == sg["equipe"]] if sg["chave"] != "total" else [c for c in ativos if c.equipe in sg["equipe"].split(", ")]
+            perfil0, _ = perfil_horario(pess, 0)      # sem absenteísmo: ele entra depois, no cálculo de quanta gente precisa
+            pico = max(perfil0) if perfil0 else 0
+            if pico > 0:                              # ignora as horas de borda (só entrada/saída de poucos)
+                sg["cobertura_min"] = max(1, round(min(x for x in perfil0 if x >= 0.5 * pico)))
+                sg["cobertura_auto"] = True
     for sg in segmentos:       # horas de funcionamento automáticas, quando o parâmetro está em 0
         if not sg["horas_operacao_dia"]:
             sg["horas_operacao_dia"] = sg["horas_cobertas"] or 12
