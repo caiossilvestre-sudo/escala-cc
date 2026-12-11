@@ -40,6 +40,12 @@ def solicitar(body: FeriasIn, request: Request, db: Session = Depends(get_db), u
     db.commit()
     db.refresh(nova)
     log_action(db, request, user, "solicitar_ferias", "ferias", nova.id)
+    # Escala 5x2: analisa a cobertura e já avisa o supervisor (nunca derruba o pedido se der erro).
+    try:
+        from app.escala5x2.regras import registrar_analise_e_avisar
+        registrar_analise_e_avisar(db, nova, user)
+    except Exception:
+        db.rollback()
     return nova
 
 
@@ -111,5 +117,12 @@ def avancar(ferias_id: str, body: FeriasAvancarIn, request: Request, db: Session
     else:
         db.commit()
 
+    if body.status == "aprovada" and dono:
+        # férias aprovada: a escala do período precisa ser revista (fica pendente na tela Escala automática)
+        try:
+            from app.escala5x2.regras import registrar_revisao
+            registrar_revisao(db, alvo, dono)
+        except Exception:
+            db.rollback()
     log_action(db, request, user, "avancar_ferias", "ferias", alvo.id, {"novo_status": body.status})
     return alvo

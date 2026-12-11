@@ -19,6 +19,7 @@ import CronogramaEquipe from "./pages/CronogramaEquipe";
 import SolicitarFolga from "./pages/SolicitarFolga";
 import ChangePassword from "./pages/ChangePassword";
 import Custos from "./pages/Custos";
+import EscalaAuto from "./pages/EscalaAuto";
 import { FerramentasPagina, MenuFerramentas, PAGINAS_LIFEGUARD, useFerramentasAcesso } from "./ferramentas";
 
 const NAV_ADMIN = [
@@ -36,7 +37,7 @@ const NAV_ADMIN = [
     { id: "ferias", label: "Férias" },
     { id: "atestados", label: "Atestados" },
   ] },
-  { grupo: "Gestão", itens: [{ id: "colaboradores", label: "Colaboradores" }, { id: "intervalos", label: "Intervalos" }] },
+  { grupo: "Gestão", itens: [{ id: "colaboradores", label: "Colaboradores" }, { id: "intervalos", label: "Intervalos" }, { id: "escala-auto", label: "Escala automática" }] },
   { grupo: "Comunicação", itens: [{ id: "avisos", label: "Avisos" }] },
 ];
 // Supervisor: só o operacional do próprio setor. Sem Feriados (política da
@@ -59,7 +60,7 @@ const NAV_SUPERVISOR = [
     { id: "ferias", label: "Férias" },
     { id: "atestados", label: "Atestados" },
   ] },
-  { grupo: "Gestão", itens: [{ id: "colaboradores", label: "Colaboradores" }, { id: "intervalos", label: "Intervalos" }] },
+  { grupo: "Gestão", itens: [{ id: "colaboradores", label: "Colaboradores" }, { id: "intervalos", label: "Intervalos" }, { id: "escala-auto", label: "Escala automática" }] },
   { grupo: "Minhas solicitações", itens: [
     { id: "solicitar-folga", label: "Solicitar folga" },
     { id: "minhas-ferias", label: "Minhas férias" },
@@ -301,6 +302,7 @@ function Shell() {
           {activeTab === "cronograma" && (showAdminPages || isSupervisor) && <CronogramaAdmin />}
           {activeTab === "colaboradores" && (showAdminPages || isSupervisor) && <Colaboradores user={user} />}
           {activeTab === "intervalos" && (showAdminPages || isSupervisor) && <Intervalos user={user} />}
+          {activeTab === "escala-auto" && (showAdminPages || isSupervisor) && <EscalaAuto user={user} />}
           {activeTab === "plantoes" && (showAdminPages || isSupervisor) && <Plantoes />}
           {activeTab === "feriados" && showAdminPages && <Feriados />}
           {activeTab === "aprovacoes" && (showAdminPages || isSupervisor) && <Aprovacoes />}

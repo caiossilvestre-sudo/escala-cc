@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { CoberturaBox } from "../components/CoberturaBox";
 import { TopBar, Pill, Spinner, ErrorBox, Toast, ConfirmModal } from "../components/UI";
 import { useApiList, useToast, useConfirm } from "../lib/hooks";
 import { api } from "../api/client";
@@ -46,6 +47,20 @@ function BotaoTextoRH({ f, nome, showToast }) {
       )}
     </>
   );
+}
+
+function AnaliseCobertura({ feriasId }) {
+  const [a, setA] = useState(null);
+  useEffect(() => {
+    let vivo = true;
+    api.get(`/escala5x2/ferias/${feriasId}/analise`).then((r) => { if (vivo) setA(r); }).catch(() => {});
+    return () => { vivo = false; };
+  }, [feriasId]);
+  if (!a) return null;
+  const det = a.detalhes || {};
+  const msgs = [];
+  (det.sobrepostas || []).forEach((s) => msgs.push(typeof s === "string" ? s : `${s.nome || s} também de férias no período`));
+  return <div style={{ marginTop: 8 }}><CoberturaBox nivel={a.nivel} resumo={a.resumo} mensagens={msgs} /></div>;
 }
 
 export function FeriasAdmin() {
@@ -100,6 +115,7 @@ export function FeriasAdmin() {
                           </div>
                           <Pill status={f.status}>{STAGE_LABEL[f.status]}</Pill>
                         </div>
+                        <AnaliseCobertura feriasId={f.id} />
                         <textarea rows={2} placeholder="Observação (opcional)" defaultValue={f.nota_admin || ""} onChange={(e) => setNota({ ...nota, [f.id]: e.target.value })} style={{ width: "100%", marginTop: 8, border: "1px solid var(--border)", borderRadius: 8, padding: 8, fontSize: 12.5, fontFamily: "inherit" }} />
                         <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
                           {f.status === "solicitada" && (
@@ -155,6 +171,19 @@ export default function MinhasFerias({ user }) {
   const [dataInicio, setDataInicio] = useState(todayISO());
   const [dias, setDias] = useState(30);
 
+  const [previa, setPrevia] = useState(null);
+  const dataFimPrev = dias > 0 ? addDays(dataInicio, dias - 1) : dataInicio;
+  useEffect(() => {
+    let vivo = true;
+    setPrevia(null);
+    if (!dataInicio || !dias || dias < 1) return;
+    const t = setTimeout(() => {
+      api.post("/escala5x2/ferias/previa", { data_inicio: dataInicio, data_fim: dataFimPrev })
+        .then((r) => { if (vivo) setPrevia(r); }).catch(() => {});
+    }, 400);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [dataInicio, dias]);
+
   const dataFimCalculada = dias > 0 ? addDays(dataInicio, dias - 1) : dataInicio;
   const dataRetorno = dias > 0 ? addDays(dataInicio, dias) : dataInicio;
 
@@ -193,6 +222,8 @@ export default function MinhasFerias({ user }) {
           <div className="info-box">
             Período: <b>{formatBR(dataInicio)}</b> até <b>{formatBR(dataFimCalculada)}</b> ({dias} dias) — retorno ao trabalho em <b>{formatBR(dataRetorno)}</b>.
           </div>
+          {previa && previa.nivel !== "sem_escala" && <CoberturaBox nivel={previa.nivel} resumo={previa.resumo} />}
+          <div className="info-box">Sua solicitação vai direto para o supervisor validar a cobertura da escala.</div>
           <button className="btn btn-primary" onClick={enviar}>Solicitar férias</button>
         </div>
         <div className="card">

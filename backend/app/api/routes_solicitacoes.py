@@ -100,6 +100,16 @@ def solicitar(body: SolicitacaoIn, request: Request, db: Session = Depends(get_d
         if not ok:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, motivo)
 
+    # Escala 5x2: confere a cobertura do período antes de aceitar o pedido (supervisor/admin têm autonomia).
+    if not privilegiado:
+        try:
+            from app.escala5x2.regras import validar_folga
+            v = validar_folga(db, alvo, body.data_solicitada, body.tipo)
+        except Exception:
+            v = {"nivel": "ok", "mensagens": []}
+        if v["nivel"] == "bloqueio":
+            raise HTTPException(status.HTTP_409_CONFLICT, " ".join(v["mensagens"]) + " Fale com seu supervisor se for urgente.")
+
     setores_relevantes = setores_correlacionados_para_folga(alvo.equipe)
     colegas = db.query(Colaborador).filter(Colaborador.id != alvo.id, Colaborador.equipe.in_(setores_relevantes)).all()
     colegas_similares_ids = {

@@ -22,6 +22,7 @@ from app.db.session import Base, SessionLocal, engine, run_safe_migrations
 from app.custos import router as custos_router
 from app.custos.auto import iniciar_agendador
 from app.custos.routes import seed_acessos
+from app.escala5x2 import router as escala5x2_router
 from app.ferramentas import router as ferramentas_router
 from app.middleware.security_headers import SecurityHeadersMiddleware
 
@@ -52,6 +53,7 @@ app.include_router(routes_feriados.router, dependencies=_so_escala)
 app.include_router(routes_avisos.router)
 app.include_router(routes_configuracoes.router, dependencies=_so_escala)
 app.include_router(ferramentas_router)  # módulo Ferramentas (LifeGuard · Documentação)
+app.include_router(escala5x2_router, dependencies=_so_escala)  # escala 5x2: validação de folga/férias, gerador e rascunho
 app.include_router(custos_router)  # Gestão de Custos — só quem está em gc_acessos
 
 

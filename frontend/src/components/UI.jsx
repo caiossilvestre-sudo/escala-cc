@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useApiList } from "../lib/hooks";
 import { formatBR, weekdayAbbrev, daysInMonth, monthLabel, shiftMonth, eventoDoDia, mapaFeriadosPorData, ehEquipeLideranca, LIDERANCA_LABEL } from "../lib/helpers";
 
 /** Select que também permite digitar um valor novo (ex: adicionar um setor ou uma escala que ainda não existe). */
@@ -114,6 +115,10 @@ export function ShiftStrip({ colaboradorId, monthKey, plantoes, solicitacoes, at
 export function CronogramaGrid({ colaboradores, plantoes, solicitacoes, atestados, ferias, feriados, mesFiltro, setMesFiltro, equipeFiltro, setEquipeFiltro, equipesOptions, showEquipeSelector }) {
   const colaboradoresById = Object.fromEntries(colaboradores.map((c) => [c.id, c]));
   const feriadosPorData = mapaFeriadosPorData(feriados);
+  const escalaApi = useApiList(`/escala5x2/dias?de=${mesFiltro}-01&ate=${mesFiltro}-${String(daysInMonth(mesFiltro)).padStart(2, "0")}`, [mesFiltro]);
+  const escalaDia = {};
+  (escalaApi.data || []).forEach((r) => { escalaDia[`${r.colaborador_id}|${r.data}`] = r; });
+  const temRascunho = (escalaApi.data || []).some((r) => r.status === "rascunho");
   const lista = colaboradores.filter((c) => {
     if (!equipeFiltro || equipeFiltro === "Todas") return true;
     if (equipeFiltro === LIDERANCA_LABEL) return ehEquipeLideranca(c.equipe);
@@ -144,6 +149,9 @@ export function CronogramaGrid({ colaboradores, plantoes, solicitacoes, atestado
         <span className="item"><span className="sw" style={{ background: "#8A8F98" }} />Férias</span>
         <span className="item"><span className="sw" style={{ background: "#5B5F6B" }} />Feriado (sem plantão)</span>
         <span className="item"><span className="sw" style={{ background: "#6B7280" }} />OFF — folga do ciclo 12x36</span>
+        <span className="item"><span className="sw" style={{ background: "#FBE3E5", border: "1px solid #E8828A" }} />F — folga da escala 5x2</span>
+        <span className="item"><span className="sw" style={{ background: "#2A2C30" }} />FE — feriado sem plantão</span>
+        {temRascunho && <span className="item"><span className="sw" style={{ background: "#fff", border: "1px dashed #E8752E" }} />Tracejado laranja = rascunho (só supervisor vê)</span>}
       </div>
 
       <div className="cronograma-wrap">
@@ -177,10 +185,10 @@ export function CronogramaGrid({ colaboradores, plantoes, solicitacoes, atestado
                   const dateStr = `${mesFiltro}-${String(day).padStart(2, "0")}`;
                   const isDomingo = new Date(dateStr + "T00:00:00").getDay() === 0;
                   const feriado = feriadosPorData[dateStr];
-                  const ev = eventoDoDia(c.id, dateStr, plantoes, solicitacoes, atestados, ferias, colaboradoresById, feriadosPorData);
+                  const ev = eventoDoDia(c.id, dateStr, plantoes, solicitacoes, atestados, ferias, colaboradoresById, feriadosPorData, escalaDia);
                   return (
                     <td key={day} title={ev ? `${formatBR(dateStr)} — ${ev.title}` : feriado ? `${formatBR(dateStr)} — Feriado: ${feriado.nome}` : formatBR(dateStr)} style={feriado ? { background: "#F7F8FA" } : isDomingo ? { background: "#FAFBFF" } : undefined}>
-                      {ev && <span className="badge-cell" style={{ background: ev.bg, color: ev.fg }}>{ev.label}</span>}
+                      {ev && <span className="badge-cell" style={{ background: ev.bg, color: ev.fg, border: ev.border }}>{ev.label}</span>}
                     </td>
                   );
                 })}

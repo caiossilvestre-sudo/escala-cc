@@ -183,7 +183,7 @@ export function dataCompletaUmAno(dataAdmissao) {
 export const TIPO_LABEL = { folga_plantao: "Folga de plantão", folga_sindicato: "Folga (sindicato)" };
 
 /** Determina o que mostrar numa célula do cronograma para um colaborador+dia. */
-export function eventoDoDia(colaboradorId, dateStr, plantoes, solicitacoes, atestados, ferias, colaboradoresById, feriadosPorData) {
+export function eventoDoDia(colaboradorId, dateStr, plantoes, solicitacoes, atestados, ferias, colaboradoresById, feriadosPorData, escalaDia) {
   // Ciclo 12x36 (Monitoramento): quem está nesse ciclo não mostra "P" de
   // plantão nos dias de trabalho — fica em branco mesmo (só aparece algo se
   // tiver folga/atestado/férias de verdade registrado nesse dia, o que é
@@ -204,6 +204,18 @@ export function eventoDoDia(colaboradorId, dateStr, plantoes, solicitacoes, ates
   if (folga) return { label: "F", bg: "#FBE3E5", fg: "#B23A4C", title: TIPO_LABEL[folga.tipo] };
   const atestado = atestados.find((a) => a.colaborador_id === colaboradorId && rangeOverlapsDate(dateStr, a.data_inicio, a.data_fim));
   if (atestado) return { label: "AT", bg: "#FCEEDC", fg: "#9A5F14", title: "Atestado" };
+
+  // Escala 5x2 dia a dia (planilha importada / gerador). Rascunho só chega para supervisor/admin.
+  const esc = !noCiclo12x36 && escalaDia ? escalaDia[`${colaboradorId}|${dateStr}`] : null;
+  if (esc) {
+    const rasc = esc.status === "rascunho" ? " (rascunho, ainda não publicada)" : "";
+    const borda = esc.status === "rascunho" ? "1px dashed #E8752E" : undefined;
+    if (esc.codigo === "F") return { label: "F", bg: "#FBE3E5", fg: "#B23A4C", border: borda, title: `Folga da escala 5x2${rasc}` };
+    if (esc.codigo === "FC") return { label: "FC", bg: "#FBE3E5", fg: "#B23A4C", border: borda, title: `Folga de plantão (compensação)${rasc}` };
+    if (esc.codigo === "FE") return { label: "FE", bg: "#2A2C30", fg: "#FFFFFF", border: borda, title: `Feriado sem plantão${rasc}` };
+    if (esc.codigo === "P") return { label: "P", bg: "#DCE8FB", fg: "#1E4FA0", border: borda, title: `Plantão${rasc}` };
+    if (esc.codigo === "T" && esc.status === "rascunho") return { label: "·", bg: "transparent", fg: "#E8752E", border: borda, title: `Trabalho${rasc}` };
+  }
 
   if (!noCiclo12x36) {
     const feriado = feriadosPorData ? feriadosPorData[dateStr] : null;

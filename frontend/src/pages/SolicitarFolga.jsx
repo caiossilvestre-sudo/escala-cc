@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { CoberturaBox } from "../components/CoberturaBox";
 import { TopBar, Pill, Spinner, ErrorBox, Toast, ConfirmModal } from "../components/UI";
 import { useApiList, useToast, useConfirm } from "../lib/hooks";
 import { api } from "../api/client";
@@ -18,6 +19,19 @@ export default function SolicitarFolga({ user }) {
   const [dataFolgaPlantao, setDataFolgaPlantao] = useState(todayISO());
   const [conflito, setConflito] = useState(null);
   const [enviando, setEnviando] = useState(false);
+
+  const [valid, setValid] = useState(null);
+  const dataAlvo = tipo === "folga_plantao" ? dataFolgaPlantao : dataSindicato;
+  useEffect(() => {
+    let vivo = true;
+    setValid(null);
+    if (!dataAlvo) return;
+    api.get(`/escala5x2/validar-folga?data=${dataAlvo}&tipo=${tipo}`)
+      .then((r) => { if (vivo) setValid(r); })
+      .catch(() => { if (vivo) setValid(null); });
+    return () => { vivo = false; };
+  }, [dataAlvo, tipo]);
+  const bloqueado = valid && valid.nivel === "bloqueio";
 
   const minhas = solicitacoes.data.filter((s) => s.colaborador_id === user.colaborador_id);
   const meusPlantoes = plantoes.data.filter((p) => p.colaborador_id === user.colaborador_id);
@@ -119,6 +133,10 @@ export default function SolicitarFolga({ user }) {
                 </>
               )}
 
+              {valid && valid.nivel !== "sem_escala" && (valid.mensagens || []).length + (valid.nivel === "ok" ? 1 : 0) > 0 && (
+                <CoberturaBox nivel={valid.nivel} mensagens={valid.nivel === "ok" && !(valid.mensagens || []).length ? ["Essa data está liberada pela cobertura da equipe."] : valid.mensagens} sugestoes={valid.sugestoes || []} />
+              )}
+
               {conflito && (
                 <div className="warn-box">
                   <span>{conflito}</span>
@@ -126,7 +144,7 @@ export default function SolicitarFolga({ user }) {
                 </div>
               )}
 
-              <button className="btn btn-primary" disabled={enviando} onClick={() => enviar(false)}>Enviar solicitação</button>
+              <button className="btn btn-primary" disabled={enviando || bloqueado} onClick={() => enviar(false)}>{bloqueado ? "Data indisponível" : "Enviar solicitação"}</button>
             </div>
 
             <div className="card">
