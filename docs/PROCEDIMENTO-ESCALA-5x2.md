@@ -99,3 +99,7 @@ Use quando a escala vier montada em planilha (como a de dez/jan), em vez de gera
 - "Dia útil: evitar 2 pessoas do mesmo período de folga no mesmo dia" é só preferência (não é conferida).
 - Feriado municipal e nacional têm o mesmo tratamento.
 - FC pendente do plantão de 13/12 e FC/FS anteriores a 14/12 continuam sendo lançados à mão.
+
+## 6. Nginx (fora do repositório)
+
+O Nginx do domínio tem uma lista de prefixos que vão para a API (`location ~ ^/(auth|colaboradores|plantoes|...)`). O prefixo **`escala5x2`** precisa estar nela. Sem isso, `/escala5x2/...` volta o `index.html` do site (status 200) e o Cronograma não mostra a escala. Ao reinstalar o servidor, confira com `sudo nginx -T | grep escala5x2`.

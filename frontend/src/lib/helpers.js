@@ -215,6 +215,8 @@ export function eventoDoDia(colaboradorId, dateStr, plantoes, solicitacoes, ates
     if (esc.codigo === "FE") return { label: "F", bg: "#EAECEF", fg: "#5B5F6B", border: borda, title: `Feriado — sem plantão${rasc}` };
     if (esc.codigo === "P") return { label: "P", bg: "#DCE8FB", fg: "#1E4FA0", border: borda, title: `Plantão${rasc}` };
     if (esc.codigo === "T" && esc.status === "rascunho") return { label: "·", bg: "transparent", fg: "#E8752E", border: borda, title: `Trabalho${rasc}` };
+    // T publicado = dia trabalhado (inclusive feriado trabalhado): célula em branco, sem o "F" cinza de feriado.
+    if (esc.codigo === "T") return null;
   }
 
   if (!noCiclo12x36) {
