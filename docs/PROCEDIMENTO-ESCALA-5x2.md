@@ -103,3 +103,11 @@ Use quando a escala vier montada em planilha (como a de dez/jan), em vez de gera
 ## 6. Nginx (fora do repositório)
 
 O Nginx do domínio tem uma lista de prefixos que vão para a API (`location ~ ^/(auth|colaboradores|plantoes|...)`). O prefixo **`escala5x2`** precisa estar nela. Sem isso, `/escala5x2/...` volta o `index.html` do site (status 200) e o Cronograma não mostra a escala. Ao reinstalar o servidor, confira com `sudo nginx -T | grep escala5x2`.
+
+## 7. Ajuste manual de um dia (Cronograma)
+
+Admin e supervisor podem trocar um dia da escala 5x2 do Suporte N1/N2 sem gerar de novo: em **Operação → Cronograma**, clique na célula do colaborador, escolha **T** (trabalha) ou **F** (folga) e veja os avisos (folgas da semana ≠ 2, mais de 5 dias seguidos, cobertura abaixo do mínimo). **Salvar ajuste** vale na hora, fica como origem "manual" e é registrado no log de auditoria.
+
+- Para **trocar** uma folga de dia, ajuste os dois dias (um vira T, o outro vira F).
+- Não dá para ajustar dia de férias, atestado ou folga solicitada (FS/FC) por aqui, nem dia que esteja em rascunho do gerador.
+- Folga sindicato de quem é de outro setor (ex.: Monitoramento) continua sendo lançada em Solicitações; este ajuste cobre a escala de quem cobre a falta.

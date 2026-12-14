@@ -112,10 +112,10 @@ export function ShiftStrip({ colaboradorId, monthKey, plantoes, solicitacoes, at
 }
 
 /** Grade tipo planilha: colaboradores x dias do mês. */
-export function CronogramaGrid({ colaboradores, plantoes, solicitacoes, atestados, ferias, feriados, mesFiltro, setMesFiltro, equipeFiltro, setEquipeFiltro, equipesOptions, showEquipeSelector }) {
+export function CronogramaGrid({ colaboradores, plantoes, solicitacoes, atestados, ferias, feriados, mesFiltro, setMesFiltro, equipeFiltro, setEquipeFiltro, equipesOptions, showEquipeSelector, onEditarDia, versao }) {
   const colaboradoresById = Object.fromEntries(colaboradores.map((c) => [c.id, c]));
   const feriadosPorData = mapaFeriadosPorData(feriados);
-  const escalaApi = useApiList(`/escala5x2/dias?de=${mesFiltro}-01&ate=${mesFiltro}-${String(daysInMonth(mesFiltro)).padStart(2, "0")}`, [mesFiltro]);
+  const escalaApi = useApiList(`/escala5x2/dias?de=${mesFiltro}-01&ate=${mesFiltro}-${String(daysInMonth(mesFiltro)).padStart(2, "0")}`, [mesFiltro, versao]);
   const escalaDia = {};
   (escalaApi.data || []).forEach((r) => { escalaDia[`${r.colaborador_id}|${r.data}`] = r; });
   const temRascunho = (escalaApi.data || []).some((r) => r.status === "rascunho");
@@ -124,6 +124,7 @@ export function CronogramaGrid({ colaboradores, plantoes, solicitacoes, atestado
     if (equipeFiltro === LIDERANCA_LABEL) return ehEquipeLideranca(c.equipe);
     return c.equipe === equipeFiltro;
   });
+  const editavel = (c) => c.equipe === "Suporte N1" || c.equipe === "Suporte N2";
   const total = daysInMonth(mesFiltro);
   const dias = Array.from({ length: total }, (_, i) => i + 1);
 
@@ -185,7 +186,9 @@ export function CronogramaGrid({ colaboradores, plantoes, solicitacoes, atestado
                   const feriado = feriadosPorData[dateStr];
                   const ev = eventoDoDia(c.id, dateStr, plantoes, solicitacoes, atestados, ferias, colaboradoresById, feriadosPorData, escalaDia);
                   return (
-                    <td key={day} title={ev ? `${formatBR(dateStr)} — ${ev.title}` : feriado ? `${formatBR(dateStr)} — Feriado: ${feriado.nome}` : formatBR(dateStr)} style={feriado ? { background: "#F7F8FA" } : isDomingo ? { background: "#FAFBFF" } : undefined}>
+                    <td key={day} title={(ev ? `${formatBR(dateStr)} — ${ev.title}` : feriado ? `${formatBR(dateStr)} — Feriado: ${feriado.nome}` : formatBR(dateStr)) + (onEditarDia && editavel(c) ? " · clique para ajustar" : "")}
+                      onClick={onEditarDia && editavel(c) ? () => onEditarDia({ colaborador: c, dateStr, atual: ev ? (ev.label === "F" ? "F" : ev.label === "·" ? "T" : ev.label) : "T" }) : undefined}
+                      style={{ ...(feriado ? { background: "#F7F8FA" } : isDomingo ? { background: "#FAFBFF" } : {}), ...(onEditarDia && editavel(c) ? { cursor: "pointer" } : {}) }}>
                       {ev && <span className="badge-cell" style={{ background: ev.bg, color: ev.fg, border: ev.border }}>{ev.label}</span>}
                     </td>
                   );

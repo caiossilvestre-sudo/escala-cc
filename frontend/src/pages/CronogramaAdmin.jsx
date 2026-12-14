@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { TopBar, Spinner, ErrorBox, Toast } from "../components/UI";
+import { AjusteDiaModal } from "../components/AjusteDia";
+import { useAuth } from "../context/AuthContext";
 import { CronogramaGrid } from "../components/UI";
 import { useApiList, useToast } from "../lib/hooks";
 import { api } from "../api/client";
@@ -59,6 +61,10 @@ export default function CronogramaAdmin() {
   const [mes, setMes] = useState(currentMonthKey());
   const [equipe, setEquipe] = useState("Todas");
   const [showForm, setShowForm] = useState(false);
+  const { user } = useAuth();
+  const [ajuste, setAjuste] = useState(null);
+  const [versao, setVersao] = useState(0);
+  const podeAjustar = user?.role === "admin" || user?.role === "supervisor";
   const colaboradores = useApiList("/colaboradores");
   const plantoes = useApiList("/plantoes");
   const solicitacoes = useApiList("/solicitacoes");
@@ -120,10 +126,12 @@ export default function CronogramaAdmin() {
               atestados={atestados.data} ferias={ferias.data} feriados={feriados.data}
               mesFiltro={mes} setMesFiltro={setMes} equipeFiltro={equipe} setEquipeFiltro={setEquipe}
               equipesOptions={equipesOperacionais} showEquipeSelector
+              onEditarDia={podeAjustar ? setAjuste : undefined} versao={versao}
             />
           </>
         )}
       </div>
+      {ajuste && <AjusteDiaModal alvo={ajuste} onClose={() => setAjuste(null)} onSalvo={(msg) => { setAjuste(null); setVersao((v) => v + 1); showToast(msg); }} />}
       <Toast toast={toast} />
     </>
   );

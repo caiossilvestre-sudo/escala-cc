@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.deps import check_escopo_equipe, equipes_do_supervisor, get_current_colaborador, log_action, require_admin, require_admin_or_supervisor
 from app.db.models import Colaborador, Ferias
 from app.db.session import get_db
+from app.escala5x2.ajuste import aplicar_ajuste, avaliar as avaliar_ajuste, validar_pedido
 from app.escala5x2.gerador import aplicar, descartar, gerar, publicar, verificar
 from app.escala5x2.importar import importar
 from app.escala5x2.models import EscalaDia, EscalaRevisao, FeriasAnalise
@@ -197,3 +198,27 @@ def descartar_rascunho(body: EquipeIn, request: Request, db: Session = Depends(g
     n = descartar(db, _ids_equipe(db, body.equipe))
     log_action(db, request, user, "descartar_rascunho_escala", "escala_dia", None, {"equipe": body.equipe, "dias": n})
     return {"descartados": n}
+
+
+class AjusteIn(BaseModel):
+    colaborador_id: str
+    data: date
+    codigo: str  # T | F
+    aplicar: bool = False
+
+
+@router.post("/ajuste")
+def ajuste(body: AjusteIn, request: Request, db: Session = Depends(get_db), user: Colaborador = Depends(require_admin_or_supervisor)):
+    """Ajuste manual de um dia (T <-> F). aplicar=False só confere as regras e devolve os avisos."""
+    alvo = db.get(Colaborador, body.colaborador_id)
+    if not alvo:
+        raise HTTPException(404, "Colaborador não encontrado.")
+    check_escopo_equipe(user, alvo.equipe)
+    erro = validar_pedido(db, alvo, body.data, body.codigo)
+    if erro:
+        raise HTTPException(409, erro)
+    res = avaliar_ajuste(db, alvo, body.data, body.codigo)
+    if body.aplicar:
+        antes = aplicar_ajuste(db, alvo, body.data, body.codigo)
+        log_action(db, request, user, "ajuste_escala", "escala_dia", alvo.id, {"data": body.data.isoformat(), "antes": antes, "depois": body.codigo, "avisos": [a["texto"] for a in res["avisos"] if a["nivel"] == "atencao"]})
+    return {"aplicado": body.aplicar, **res}
