@@ -2034,5 +2034,60 @@
    "inicio": "11:00",
    "fim": "11:20"
   }
+ ],
+ "feriados": [
+  {
+   "data": "2026-12-08",
+   "nome": "Feriado municipal"
+  },
+  {
+   "data": "2026-12-25",
+   "nome": "Natal"
+  },
+  {
+   "data": "2027-01-01",
+   "nome": "Confraternização Universal"
+  },
+  {
+   "data": "2027-03-26",
+   "nome": "Paixão de Cristo"
+  },
+  {
+   "data": "2027-04-21",
+   "nome": "Tiradentes"
+  },
+  {
+   "data": "2027-05-01",
+   "nome": "Dia do Trabalho"
+  },
+  {
+   "data": "2027-09-07",
+   "nome": "Independência"
+  },
+  {
+   "data": "2027-10-12",
+   "nome": "N. Sra. Aparecida"
+  },
+  {
+   "data": "2027-11-02",
+   "nome": "Finados"
+  },
+  {
+   "data": "2027-11-15",
+   "nome": "Proclamação da República"
+  },
+  {
+   "data": "2027-11-20",
+   "nome": "Consciência Negra"
+  },
+  {
+   "data": "2027-12-25",
+   "nome": "Natal"
+  }
+ ],
+ "feriados_facultativos_ignorados": [
+  "2027-02-08",
+  "2027-02-09",
+  "2027-05-27"
  ]
 }

@@ -1,8 +1,8 @@
 """Importa a escala 5x2 (JSON gerado da planilha "Nova Escala 5X2 Suporte N1 e N2") para o banco.
 
 Uso no servidor (a partir da pasta backend, com o venv ativo):
-    python -m app.escala5x2.importar --a-partir 2026-12-12            # só mostra o que faria (nada é gravado)
-    python -m app.escala5x2.importar --a-partir 2026-12-12 --aplicar --atualizar-cadastro
+    python -m app.escala5x2.importar --a-partir 2026-12-14            # só mostra o que faria (nada é gravado)
+    python -m app.escala5x2.importar --a-partir 2026-12-14 --aplicar --atualizar-cadastro
 Também dá para rodar pela tela (Gestão > Escala automática)."""
 from __future__ import annotations
 
@@ -13,12 +13,12 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
-from app.db.models import Colaborador, Ferias
+from app.db.models import Colaborador, Feriado, Ferias, Plantao, SolicitacaoFolga
 from app.escala5x2.gerador import registrar_dominio
 from app.escala5x2.models import EscalaDia
 from app.escala5x2.regras import eh_fixo, get_config, norm
 
-ARQUIVO_PADRAO = Path(__file__).resolve().parents[2] / "data" / "escala_5x2_dez2026_jan2027.json"
+ARQUIVO_PADRAO = Path(__file__).resolve().parents[2] / "data" / "escala_5x2.json"
 CARGOS_LIDERANCA = ("lider", "supervis", "coorden", "gerente")
 
 
@@ -43,8 +43,6 @@ def _achar(db: Session, curto: str, equipe: str, cadastro: list[dict], todos: li
         alvos = [c for c in todos if norm(c.nome) == nc]
     if not alvos:
         alvos = [c for c in todos if c.equipe == equipe and (norm(c.nome).startswith(nc + " ") or norm(c.nome) == nc)]
-    if not alvos:
-        alvos = [c for c in todos if norm(c.nome).startswith(nc + " ")]
     return (alvos[0] if len(alvos) == 1 else None), alvos, (cad[0] if len(cad) == 1 else None)
 
 
@@ -66,12 +64,29 @@ def _aplicar_intervalos(itens: list[dict], todos: list[Colaborador], rel: dict) 
             rel["ambiguos"].append(f'{it["nome"]} ({", ".join(c.nome for c in base)})')
 
 
+def _limpar_dominio(db: Session, a_partir: date, todos: list[Colaborador], rel: dict) -> None:
+    """Remove o que uma importação ANTERIOR criou (plantões origem 'escala5x2' e as folgas de plantão aprovadas ligadas a eles)
+    a partir da data, para que a planilha nova substitua tudo sem sobrar plantão/FC antigo. Plantões e folgas lançados à mão ficam."""
+    nomes = {c.id: c.nome for c in todos}
+    for pl in db.query(Plantao).filter(Plantao.origem == "escala5x2", Plantao.data >= a_partir).all():
+        sols = db.query(SolicitacaoFolga).filter(SolicitacaoFolga.plantao_id == pl.id).all()
+        if any(x.status != "aprovada" for x in sols):
+            rel["avisos"].append(f"{nomes.get(pl.colaborador_id, '?')}: plantão de {pl.data:%d/%m} mantido (há pedido de folga pendente ligado a ele).")
+            continue
+        for x in sols:
+            db.delete(x)
+        db.delete(pl)
+        rel["removidos"].append(f"Plantão de {nomes.get(pl.colaborador_id, '?')} em {pl.data:%d/%m}" + (f" (+{len(sols)} folga de plantão)" if sols else ""))
+    db.flush()
+
+
 def importar(db: Session, a_partir: date, aplicar: bool = False, atualizar_cadastro: bool = False,
              incluir_liderancas: bool = False, arquivo: Path | None = None) -> dict:
     dados = json.loads((arquivo or ARQUIVO_PADRAO).read_text(encoding="utf-8"))
     cfg = get_config(db)
     todos = db.query(Colaborador).filter(Colaborador.status == "ativo").all()
-    rel = {"a_partir": a_partir.isoformat(), "aplicado": aplicar, "pessoas": [], "nao_encontradas": [], "ignoradas": [], "avisos": [], "totais": {}}
+    rel = {"a_partir": a_partir.isoformat(), "aplicado": aplicar, "pessoas": [], "nao_encontradas": [], "ignoradas": [], "avisos": [], "totais": {}, "removidos": []}
+    _limpar_dominio(db, a_partir, todos, rel)
     totais: dict[str, int] = {}
     for equipe, linhas in dados["setores"].items():
         for ln in linhas:
@@ -88,8 +103,15 @@ def importar(db: Session, a_partir: date, aplicar: bool = False, atualizar_cadas
                 col.horario_inicio, col.horario_fim = ln["entrada"], ln["saida"]
                 col.turno = _turno(ln["periodo"], ln["entrada"])
             ferias_dias, contagem = [], {}
-            for iso, cod in sorted(ln["dias"].items()):
+            corte = date.fromisoformat(cfg.get("fc_ate_plantao") or "2026-12-13")
+            dias_ln = ln["dias"]
+            for iso, cod in sorted(dias_ln.items()):
                 d = date.fromisoformat(iso)
+                if cod == "FC":
+                    # a partir de 14/12 plantão de feriado não gera mais FC: a folga fica como F comum
+                    ps = [date.fromisoformat(i) for i, c in dias_ln.items() if c == "P" and d - timedelta(days=7) <= date.fromisoformat(i) < d]
+                    if ps and max(ps) > corte:
+                        cod = "F"
                 if d < a_partir:
                     continue
                 contagem[cod] = contagem.get(cod, 0) + 1
@@ -125,6 +147,16 @@ def importar(db: Session, a_partir: date, aplicar: bool = False, atualizar_cadas
                     rel["avisos"].append(f"{col.nome}: férias {ini:%d/%m} a {fim:%d/%m} lançadas como aprovadas.")
             rel["pessoas"].append({"planilha": ln["nome"], "sistema": col.nome, "equipe": col.equipe, "codigos": contagem})
     rel["totais"] = totais
+    rel["feriados"] = {"criados": [], "ja_existiam": []}
+    for fx in dados.get("feriados", []):
+        dd = date.fromisoformat(fx["data"])
+        ex = db.query(Feriado).filter(Feriado.data == dd).first()
+        if ex:
+            ex.tipo, ex.trabalha = "obrigatorio", True
+            rel["feriados"]["ja_existiam"].append(f'{dd:%d/%m/%Y} {ex.nome}')
+        else:
+            db.add(Feriado(data=dd, nome=fx["nome"], tipo="obrigatorio", trabalha=True))
+            rel["feriados"]["criados"].append(f'{dd:%d/%m/%Y} {fx["nome"]}')
     rel["intervalos"] = {"atualizados": [], "nao_encontrados": [], "ambiguos": []}
     if atualizar_cadastro:
         _aplicar_intervalos(dados.get("intervalos", []), todos, rel["intervalos"])
@@ -135,21 +167,50 @@ def importar(db: Session, a_partir: date, aplicar: bool = False, atualizar_cadas
     return rel
 
 
+def imprimir(r: dict) -> None:
+    """Relatório legível da importação (simulação ou aplicada)."""
+    print(f"\nImportação a partir de {date.fromisoformat(r['a_partir']):%d/%m/%Y} — {'APLICADA' if r['aplicado'] else 'simulação'}")
+    print(f"  Pessoas casadas: {len(r['pessoas'])}")
+    for p in r["pessoas"]:
+        cods = " ".join(f"{k}:{v}" for k, v in sorted(p["codigos"].items()))
+        print(f"    - {p['sistema']:<34} {p['equipe']:<11} {cods}")
+    print("  Totais por código: " + "  ".join(f"{k}:{v}" for k, v in sorted(r["totais"].items())))
+    if r["nao_encontradas"]:
+        print("  NÃO ENCONTRADAS no cadastro (ajustar o nome/cadastro e rodar de novo): " + ", ".join(n["planilha"] for n in r["nao_encontradas"]))
+    if r["ignoradas"]:
+        print("  Ignoradas (liderança/aprendiz): " + ", ".join(n["nome"] for n in r["ignoradas"]))
+    if r["removidos"]:
+        print(f"  Removidos da importação anterior ({len(r['removidos'])}):")
+        for x in r["removidos"]:
+            print("    - " + x)
+    for a in r["avisos"]:
+        print("  • " + a)
+    fer = r.get("feriados") or {}
+    print(f"  Feriados: {len(fer.get('criados', []))} novos, {len(fer.get('ja_existiam', []))} já cadastrados")
+    iv = r.get("intervalos") or {}
+    print(f"  Intervalos (almoço): {len(iv.get('atualizados', []))} atualizados" + (f"; não encontrados: {', '.join(iv['nao_encontrados'])}" if iv.get("nao_encontrados") else "") + (f"; ambíguos: {'; '.join(iv['ambiguos'])}" if iv.get("ambiguos") else ""))
+
+
 if __name__ == "__main__":
     from app.db.session import Base, SessionLocal, engine
     import app.escala5x2.models  # noqa: F401  (registra as tabelas)
 
     ap = argparse.ArgumentParser()
-    ap.add_argument("--a-partir", default="2026-12-12")
+    ap.add_argument("--a-partir", default="2026-12-14")
+    ap.add_argument("--arquivo", type=Path, default=None, help="JSON gerado pelo extrair_planilha (padrão: backend/data/escala_5x2.json)")
     ap.add_argument("--aplicar", action="store_true")
     ap.add_argument("--atualizar-cadastro", action="store_true")
     ap.add_argument("--incluir-liderancas", action="store_true")
+    ap.add_argument("--json", action="store_true", help="mostra o relatório bruto em JSON")
     a = ap.parse_args()
     Base.metadata.create_all(bind=engine)
     s = SessionLocal()
     try:
-        r = importar(s, date.fromisoformat(a.a_partir), a.aplicar, a.atualizar_cadastro, a.incluir_liderancas)
+        r = importar(s, date.fromisoformat(a.a_partir), a.aplicar, a.atualizar_cadastro, a.incluir_liderancas, a.arquivo)
     finally:
         s.close()
-    print(json.dumps(r, ensure_ascii=False, indent=1))
+    if a.json:
+        print(json.dumps(r, ensure_ascii=False, indent=1))
+    else:
+        imprimir(r)
     print("\n>>> GRAVADO no banco." if a.aplicar else "\n>>> SIMULAÇÃO: nada foi gravado. Rode de novo com --aplicar.")

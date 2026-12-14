@@ -16,7 +16,7 @@ from app.db.models import Colaborador, Plantao, SolicitacaoFolga
 from app.escala5x2.models import EscalaDia
 from app.escala5x2.regras import (
     FOLGAS, TRABALHA, carregar_grade, eh_mulher, feriados_set, fmt, get_config, inicio_semana, minimo,
-    periodo_de, pessoas_da_escala, tipo_dia, _rotulo_dia,
+    norm, periodo_de, pessoas_da_escala, tipo_dia, _rotulo_dia,
 )
 
 FIXOS_NAO_GERADOS = {"FÉR", "AT", "FS"}  # vêm de outras tabelas (férias, atestados, folga sindicato)
@@ -52,6 +52,17 @@ def gerar(db: Session, equipe: str, ini: date, fim: date, seed: int = 7, restart
         if any(p.id == s.colaborador_id for p in todos):
             g[(s.colaborador_id, s.data_solicitada)] = "FS" if s.tipo == "folga_sindicato" else "FC"
 
+    for nome_fx, datas_fx in (cfg.get("folgas_fixas") or {}).items():
+        for p in pessoas:
+            if norm(p.nome).startswith(norm(nome_fx)):
+                for iso in datas_fx:
+                    dfx = date.fromisoformat(iso)
+                    if ini <= dfx <= fim0 and (p.id, dfx) not in g:
+                        g[(p.id, dfx)] = "F"
+
+    corte_fc = date.fromisoformat(cfg.get("fc_ate_plantao") or "2026-12-13")
+    fixos_fer = [norm(x) for x in cfg.get("fixos_trabalham_feriado", [])]
+
     st = {}
     for p in pessoas:
         seq = 0
@@ -65,7 +76,7 @@ def gerar(db: Session, equipe: str, ini: date, fim: date, seed: int = 7, restart
             d = _d(ini0, -k)
             if d.weekday() == 6:
                 ult_dom = base.get((p.id, d)) in TRABALHA if (p.id, d) in base else True
-        st[p.id] = {"seq": seq, "fds": {}, "dom": 0, "sab": 0, "fer": 0, "debitos": [], "ult_dom_trab": True if ult_dom is None else ult_dom}
+        st[p.id] = {"seq": seq, "fds": {}, "dom": 0, "sab": 0, "fer": 0, "debitos": [], "desvio": 0, "ult_dom_trab": True if ult_dom is None else ult_dom}
         for (cid, d), cod in base.items():
             if cid == p.id and d < ini0 and d.weekday() == 5 and cod in FOLGAS and base.get((cid, _d(d, 1))) in FOLGAS:
                 st[p.id]["fds"][(d.year, d.month)] = True
@@ -77,6 +88,51 @@ def gerar(db: Session, equipe: str, ini: date, fim: date, seed: int = 7, restart
 
     por_periodo = {per: [p for p in pessoas if periodo_de(p) == per] for per in ("Matutino", "Vespertino")}
 
+    # --- planejamento do fim de semana completo: cada pessoa recebe, em cada mês, UM fim de semana (sáb+dom) de folga.
+    # Isso é decidido antes de montar as semanas, porque com equipes pequenas (ex.: 3 no matutino) o ajuste semana a semana não acha sozinho.
+    sabados = [(_d(ini0, w * 7 + 5), _d(ini0, w * 7 + 6)) for w in range(semanas) if _d(ini0, w * 7 + 5) >= ini]
+    for per, grupo in por_periodo.items():
+        if not grupo or not sabados:
+            continue
+        por_mes: dict[tuple, list] = {}
+        for sab, dom in sabados:
+            por_mes.setdefault((sab.year, sab.month), []).append((sab, dom))
+        for mes, fins in por_mes.items():
+            occ_sab = {sab: 0 for sab, _ in fins}
+            occ_dom = {sab: 0 for sab, _ in fins}
+            mulheres_g = [x for x in grupo if eh_mulher(x, cfg)]
+
+            def dom_de_folga(x, dom):  # domingo sim, domingo não: este é um domingo de folga dela?
+                idx_dom = (dom - _d(ini0, 6)).days // 7
+                return idx_dom % 2 == (0 if st[x.id]["ult_dom_trab"] else 1)
+
+            for sab, dom in fins:
+                occ_dom[sab] = sum(1 for x in mulheres_g if dom_de_folga(x, dom) and base.get((x.id, dom)) not in ("FÉR", "AT"))
+            pend = [p for p in grupo if not st[p.id]["fds"].get(mes)]
+            rng.shuffle(pend)
+            pend.sort(key=lambda p: 0 if eh_mulher(p, cfg) else 1)  # mulheres escolhem primeiro (o domingo precisa casar com o alternado)
+            for p in pend:
+                mulher = eh_mulher(p, cfg)
+                ordem = list(fins)
+                rot = rng.randrange(len(ordem))
+                ordem = ordem[rot:] + ordem[:rot]
+                for sab, dom in ordem:
+                    if (p.id, sab) in g or (p.id, dom) in g or base.get((p.id, sab)) in ("FÉR", "AT") or base.get((p.id, dom)) in ("FÉR", "AT"):
+                        continue
+                    disp = [x for x in grupo if base.get((x.id, sab)) not in ("FÉR", "AT") and base.get((x.id, dom)) not in ("FÉR", "AT")]
+                    ex_sab = minimo(cfg, equipe, per, sab, tipo_dia(sab, feriados), False)
+                    ex_dom = minimo(cfg, equipe, per, dom, tipo_dia(dom, feriados), False)
+                    ja_conta = mulher and dom_de_folga(p, dom)  # o domingo dela já estava contado como folga
+                    if mulher and not ja_conta:
+                        continue
+                    if occ_sab[sab] >= len(disp) - ex_sab or occ_dom[sab] + (0 if ja_conta else 1) > len(disp) - ex_dom:
+                        continue
+                    g[(p.id, sab)] = g[(p.id, dom)] = "F"
+                    occ_sab[sab] += 1
+                    occ_dom[sab] += 0 if ja_conta else 1
+                    st[p.id]["fds"][mes] = True
+                    break
+
     for w in range(semanas):
         dias = [_d(ini0, w * 7 + k) for k in range(7)]
         tipos = [tipo_dia(d, feriados) for d in dias]
@@ -85,7 +141,11 @@ def gerar(db: Session, equipe: str, ini: date, fim: date, seed: int = 7, restart
             for d, t in zip(dias, tipos):
                 if (p.id, d) in g or d < ini:
                     continue
-                g[(p.id, d)] = "FE" if t == "fer" else ("F" if d.weekday() >= 5 else "T")
+                if t == "fer":
+                    trab_fer = any(norm(p.nome).startswith(x) for x in fixos_fer)
+                    g[(p.id, d)] = "T" if trab_fer else ("F" if d > corte_fc else "FE")
+                else:
+                    g[(p.id, d)] = "F" if d.weekday() >= 5 else "T"
         # --- feriados: quem trabalha (P) e quem fica de folga (FE)
         for d, t in zip(dias, tipos):
             if t != "fer" or d < ini:
@@ -98,18 +158,22 @@ def gerar(db: Session, equipe: str, ini: date, fim: date, seed: int = 7, restart
                 livres.sort(key=lambda p: (st[p.id]["fer"], rng.random()))
                 for i, p in enumerate(livres):
                     if i < r:
-                        g[(p.id, d)] = "P"
                         st[p.id]["fer"] += 1
-                        st[p.id]["debitos"].append({"ini": _d(d, 1), "fim": _d(d, 7)})
+                        if d <= corte_fc:  # regra antiga (até 13/12): plantão + FC em até 7 dias
+                            g[(p.id, d)] = "P"
+                            st[p.id]["debitos"].append({"ini": _d(d, 1), "fim": _d(d, 7)})
+                        else:  # regra nova: trabalha como dia normal, sem P e sem FC
+                            g[(p.id, d)] = "T"
                     else:
-                        g[(p.id, d)] = "FE"
+                        # feriado não trabalhado = F e conta como uma das 2 folgas da semana
+                        g[(p.id, d)] = "F" if d > corte_fc else "FE"
 
         # --- candidatos de folga por pessoa
         info = {}
         for p in pessoas:
             fixos_sem = {d: g[(p.id, d)] for d in dias if (p.id, d) in g}
             ferias_dias = sum(1 for c in fixos_sem.values() if c in ("FÉR", "AT"))
-            ja_folgas = sum(1 for c in fixos_sem.values() if c in ("FS", "FC"))
+            ja_folgas = sum(1 for c in fixos_sem.values() if c in ("FS", "FC", "F"))
             k = max(0, round(k_base * (7 - ferias_dias) / 7) - ja_folgas)
             livres = [d for d in dias if d not in fixos_sem and d >= ini]
             k = min(k, len(livres))
@@ -117,9 +181,14 @@ def gerar(db: Session, equipe: str, ini: date, fim: date, seed: int = 7, restart
             deb_exigidos = [x for x in deb if any(x["ini"] <= d <= x["fim"] for d in dias)]
             mulher = eh_mulher(p, cfg)
             cands = []
-            for comb in itertools.combinations(livres, k):
+            ks = [k] + [x for x in (k - 1, k + 1) if 0 <= x <= len(livres)]  # semana com 1 ou 3 folgas é exceção, compensada nas outras (média de 2)
+            comb_todas = [(kk, comb) for kk in ks for comb in itertools.combinations(livres, kk)]
+            for kk, comb in comb_todas:
                 off = set(comb)
                 seq, pen = st[p.id]["seq"], 0
+                dev = kk - k
+                if dev:
+                    pen += 150 + (400 if abs(st[p.id]["desvio"] + dev) > 1 else 0)
                 for d in dias:
                     cod = fixos_sem.get(d)
                     trabalha = (cod in TRABALHA) if cod else (d not in off)
@@ -134,7 +203,7 @@ def gerar(db: Session, equipe: str, ini: date, fim: date, seed: int = 7, restart
                 if mulher and dom not in fixos_sem:
                     quer_folga = st[p.id]["ult_dom_trab"]
                     if quer_folga != (dom in off):
-                        pen += 600
+                        pen += 2500
                 for x in deb_exigidos:
                     if x["fim"] <= dias[-1] and not any(x["ini"] <= d <= x["fim"] and d.weekday() < 5 and tipo_dia(d, feriados) != "fer" for d in off):
                         pen += 800
@@ -153,7 +222,9 @@ def gerar(db: Session, equipe: str, ini: date, fim: date, seed: int = 7, restart
                 cands.append((pen, off, seq))
             if not cands:
                 cands = [(0, set(), st[p.id]["seq"])]
-            info[p.id] = {"cands": cands, "fixos": fixos_sem}
+            info[p.id] = {"cands": cands, "fixos": fixos_sem, "k": k}
+
+        exatos = set((cfg.get("exatos") or {}).get(equipe, []))
 
         def custo_global(escolha: dict) -> float:
             total = 0.0
@@ -174,7 +245,7 @@ def gerar(db: Session, equipe: str, ini: date, fim: date, seed: int = 7, restart
                     if cont < mini:
                         total += 1000 * (mini - cont)
                     elif t in ("sab", "dom") and cont > mini:
-                        total += 12 * (cont - mini)
+                        total += (400 if t in exatos else 12) * (cont - mini)
                 for p in grupo:
                     off = escolha[p.id][1]
                     fx = info[p.id]["fixos"]
@@ -217,6 +288,7 @@ def gerar(db: Session, equipe: str, ini: date, fim: date, seed: int = 7, restart
         # --- grava a semana e atualiza o estado
         for p in pessoas:
             pen, off, seq_fim = melhor[p.id]
+            st[p.id]["desvio"] += len(off) - info[p.id]["k"]
             fx = info[p.id]["fixos"]
             deb_abertos = [x for x in st[p.id]["debitos"] if any(x["ini"] <= d <= x["fim"] for d in dias)]
             fc_dia = None
@@ -270,7 +342,7 @@ def verificar(db, equipe, pessoas, g, ini, fim, cfg, feriados):
             if cont < mini:
                 viol.append({"tipo": "cobertura", "gravidade": "alta", "data": d.isoformat(), "msg": f"{_rotulo_dia(d)}: {per} com {cont} (mínimo {mini})."})
             elif t in ("sab", "dom", "fer") and cont > mini:
-                viol.append({"tipo": "excesso", "gravidade": "baixa", "data": d.isoformat(), "msg": f"{_rotulo_dia(d)}: {per} com {cont} (o previsto é {mini})."})
+                viol.append({"tipo": "excesso", "gravidade": "media" if t in set((cfg.get("exatos") or {}).get(equipe, [])) else "baixa", "data": d.isoformat(), "msg": f"{_rotulo_dia(d)}: {per} com {cont} (o previsto é {mini})."})
         d += timedelta(days=1)
     meses = {}
     for p in pessoas:
@@ -297,6 +369,17 @@ def verificar(db, equipe, pessoas, g, ini, fim, cfg, feriados):
         ja_inteiro = {m for m in meses_periodo if sum(1 for k in range((fim - ini).days + 1) if (ini + timedelta(days=k)).month == m[1] and (ini + timedelta(days=k)).year == m[0]) >= 28}
         for m in sorted(ja_inteiro - meses.get(p.id, set())):
             viol.append({"tipo": "fds", "gravidade": "media", "data": date(m[0], m[1], 1).isoformat(), "msg": f"{p.nome}: sem FDS completo de folga em {m[1]:02d}/{m[0]}."})
+        # exatamente 2 folgas por semana (seg–dom), exceto semanas com férias/atestado
+        sem = inicio_semana(ini)
+        if sem < ini:
+            sem += timedelta(days=7)
+        while sem + timedelta(days=6) <= fim:
+            cods = [g.get((p.id, sem + timedelta(days=k))) for k in range(7)]
+            if not any(c in ("FÉR", "AT") for c in cods) and all(c is not None for c in cods):
+                n_f = sum(1 for c in cods if c in ("F", "FC", "FS", "FE"))
+                if n_f != cfg["folgas_por_semana"]:
+                    viol.append({"tipo": "folgas", "gravidade": "baixa" if abs(n_f - cfg["folgas_por_semana"]) == 1 else "media", "data": sem.isoformat(), "msg": f"{p.nome}: {n_f} folga(s) na semana de {fmt(sem)} (o previsto é {cfg['folgas_por_semana']})."})
+            sem += timedelta(days=7)
         if eh_mulher(p, cfg):
             d = ini
             ant = None

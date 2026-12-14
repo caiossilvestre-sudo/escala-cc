@@ -26,9 +26,13 @@ _MIN_N2 = {"Matutino": {"util": 3, "sab": 2, "dom": 1, "fer": 1, "util_ferias": 
 
 CONFIG_PADRAO = {
     "mulheres": ["Janaina", "Mayara"],          # domingo sim, domingo não + 2 domingos de folga/mês
-    "fixos_semana": ["Carlos", "João Celso"],   # seg–sex fixos, folgam sáb/dom/feriado (madrugada e jovem aprendiz)
+    "fixos_semana": ["Carlos", "João Celso"],   # seg–sex fixos, folgam sáb/dom (madrugada e jovem aprendiz)
+    "fixos_trabalham_feriado": ["Carlos"],      # Carlos trabalha seg–sex inclusive feriados; o aprendiz não
+    "exatos": {"Suporte N1": ["dom", "fer"], "Suporte N2": ["sab", "dom", "fer"]},  # dias em que o quadro é EXATO (nem mais, nem menos)
+    "folgas_fixas": {"Hugo": ["2027-01-01", "2027-01-02"]},  # folgas combinadas (nome → datas), entram como F
     "max_dias_seguidos": 5,
     "folgas_por_semana": 2,
+    "fc_ate_plantao": "2026-12-13",  # FC (folga compensatória) só para plantão de feriado até esta data; depois não existe mais
     # mínimos de analistas por período. "ate": última data em que o bloco vale (None = sem fim)
     "minimos": {
         "Suporte N1": [{"ate": "2027-01-03", **copy.deepcopy(_MIN_N1_DEZ)}, {"ate": None, **copy.deepcopy(_MIN_N1_JAN)}],
@@ -104,7 +108,7 @@ def feriados_set(db: Session, ini: date, fim: date) -> dict[date, Feriado]:
 
 def tipo_dia(d: date, feriados: dict) -> str:
     f = feriados.get(d)
-    if f is not None and (f.tipo == "obrigatorio" or f.trabalha):
+    if f is not None and f.tipo == "obrigatorio":  # ponto facultativo não conta como feriado
         return "fer"
     return {6: "dom", 5: "sab"}.get(d.weekday(), "util")
 

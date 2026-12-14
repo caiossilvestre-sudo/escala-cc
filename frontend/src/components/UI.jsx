@@ -149,8 +149,6 @@ export function CronogramaGrid({ colaboradores, plantoes, solicitacoes, atestado
         <span className="item"><span className="sw" style={{ background: "#8A8F98" }} />Férias</span>
         <span className="item"><span className="sw" style={{ background: "#5B5F6B" }} />Feriado (sem plantão)</span>
         <span className="item"><span className="sw" style={{ background: "#6B7280" }} />OFF — folga do ciclo 12x36</span>
-        <span className="item"><span className="sw" style={{ background: "#FBE3E5", border: "1px solid #E8828A" }} />F — folga da escala 5x2</span>
-        <span className="item"><span className="sw" style={{ background: "#2A2C30" }} />FE — feriado sem plantão</span>
         {temRascunho && <span className="item"><span className="sw" style={{ background: "#fff", border: "1px dashed #E8752E" }} />Tracejado laranja = rascunho (só supervisor vê)</span>}
       </div>
 

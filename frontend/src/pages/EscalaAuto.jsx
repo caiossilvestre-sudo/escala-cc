@@ -79,14 +79,14 @@ function Resultado({ dados, titulo }) {
       )}
       <Grade dados={dados} />
       <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 6 }}>
-        F/FC = folga · FE = feriado sem plantão · P = plantão · FÉR = férias · AT = atestado · · = trabalho
+        F = folga (FC = compensatória) · FE = feriado sem plantão · P = plantão · FÉR = férias · AT = atestado · · = trabalho
       </div>
     </div>
   );
 }
 
 function Importar({ showToast }) {
-  const [aPartir, setAPartir] = useState("2026-12-12");
+  const [aPartir, setAPartir] = useState("2026-12-14");
   const [atualizar, setAtualizar] = useState(true);
   const [rel, setRel] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -122,6 +122,7 @@ function Importar({ showToast }) {
           {rel.nao_encontradas.length > 0 && <div style={{ color: "#A32E42" }}>Não encontradas: {rel.nao_encontradas.map((n) => n.planilha).join(", ")}</div>}
           {rel.ignoradas.length > 0 && <div style={{ color: "var(--text-muted)" }}>Ignoradas (liderança/aprendiz): {rel.ignoradas.map((n) => n.nome).join(", ")}</div>}
           {rel.avisos.map((a, i) => <div key={i}>• {a}</div>)}
+          {rel.feriados && <div style={{ marginTop: 6 }}><b>Feriados:</b> {rel.feriados.criados.length} novos, {rel.feriados.ja_existiam.length} já cadastrados (pontos facultativos ficam de fora).</div>}
           {rel.intervalos && (
             <div style={{ marginTop: 6 }}>
               <b>Intervalos (almoço):</b> {rel.intervalos.atualizados.length} {rel.aplicado ? "atualizados" : "a atualizar"}

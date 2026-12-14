@@ -122,7 +122,7 @@ def gerar_escala(body: GerarIn, request: Request, db: Session = Depends(get_db),
 
 
 class ImportarIn(BaseModel):
-    a_partir: date = date(2026, 12, 12)
+    a_partir: date = date(2026, 12, 14)
     aplicar: bool = False
     atualizar_cadastro: bool = False
 
