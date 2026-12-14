@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.db.models import Colaborador, Plantao, SolicitacaoFolga
 from app.escala5x2.models import EscalaDia
 from app.escala5x2.regras import (
-    FOLGAS, TRABALHA, carregar_grade, eh_mulher, feriados_set, fmt, get_config, inicio_semana, minimo,
+    FOLGAS, TRABALHA, carregar_grade, codigo_fixo_aprendiz, eh_aprendiz, eh_mulher, feriados_set, fmt, get_config, inicio_semana, minimo,
     norm, periodo_de, pessoas_da_escala, tipo_dia, _rotulo_dia,
 )
 
@@ -138,8 +138,12 @@ def gerar(db: Session, equipe: str, ini: date, fim: date, seed: int = 7, restart
         tipos = [tipo_dia(d, feriados) for d in dias]
         # --- pessoas fixas (madrugada / jovem aprendiz): seg–sex T, sáb/dom F, feriado FE
         for p in fixos:
+            apr = eh_aprendiz(p, cfg)
             for d, t in zip(dias, tipos):
                 if (p.id, d) in g or d < ini:
+                    continue
+                if apr:
+                    g[(p.id, d)] = codigo_fixo_aprendiz(p, d, cfg, t == "fer")
                     continue
                 if t == "fer":
                     trab_fer = any(norm(p.nome).startswith(x) for x in fixos_fer)
@@ -181,6 +185,7 @@ def gerar(db: Session, equipe: str, ini: date, fim: date, seed: int = 7, restart
             deb_exigidos = [x for x in deb if any(x["ini"] <= d <= x["fim"] for d in dias)]
             mulher = eh_mulher(p, cfg)
             cands = []
+            uteis = {d for d, t in zip(dias, tipos) if t == "util"}
             ks = [k] + [x for x in (k - 1, k + 1) if 0 <= x <= len(livres)]  # semana com 1 ou 3 folgas é exceção, compensada nas outras (média de 2)
             comb_todas = [(kk, comb) for kk in ks for comb in itertools.combinations(livres, kk)]
             for kk, comb in comb_todas:
@@ -189,6 +194,7 @@ def gerar(db: Session, equipe: str, ini: date, fim: date, seed: int = 7, restart
                 dev = kk - k
                 if dev:
                     pen += 150 + (400 if abs(st[p.id]["desvio"] + dev) > 1 else 0)
+                pen += 40 * len(off & uteis)  # folga prioriza sáb, dom e feriado; dia de semana só se precisar
                 for d in dias:
                     cod = fixos_sem.get(d)
                     trabalha = (cod in TRABALHA) if cod else (d not in off)

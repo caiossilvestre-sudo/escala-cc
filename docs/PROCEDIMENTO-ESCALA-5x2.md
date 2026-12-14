@@ -111,3 +111,9 @@ Admin e supervisor podem trocar um dia da escala 5x2 do Suporte N1/N2 sem gerar 
 - Para **trocar** uma folga de dia, ajuste os dois dias (um vira T, o outro vira F).
 - Não dá para ajustar dia de férias, atestado ou folga solicitada (FS/FC) por aqui, nem dia que esteja em rascunho do gerador.
 - Folga sindicato de quem é de outro setor (ex.: Monitoramento) continua sendo lançada em Solicitações; este ajuste cobre a escala de quem cobre a falta.
+
+## 8. Aprendizes, prioridade de folga e importação pela tela
+
+- **Aprendiz (CIEE)** — lista em `aprendizes` na configuração (padrão: João Celso, Beatriz, Flávio). Escala fixa: seg–sex trabalha (T), sáb/dom folga (F), feriado FE. O **dia de treinamento** varia: no Cronograma clique na célula do dia e escolha **TR** (ou fixe um dia padrão em `treino_padrao`, ex.: `{"Beatriz": 2}` = quarta). Aprendiz não entra na cobertura. A importação e o gerador já criam essas linhas.
+- **Folga prioriza sábado, domingo e feriado**; dia de semana só entra quando a cobertura exige (o gerador penaliza folga em dia útil).
+- **Importar pela tela** (Gestão → Escala automática → Importar, admin): escolha o `.xlsx` (opcional), "Conferir com o sistema" lista dia a dia o que difere da planilha e a causa; "Simular" mostra o pareamento de nomes (planilha → sistema); "Aplicar" grava. No servidor: `bash deploy/atualizar-escala.sh 2026-12-14 --conferir`. O upload do `.xlsx` precisa do pacote `openpyxl` no venv (o script instala).

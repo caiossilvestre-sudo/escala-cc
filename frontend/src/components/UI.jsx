@@ -150,6 +150,7 @@ export function CronogramaGrid({ colaboradores, plantoes, solicitacoes, atestado
         <span className="item"><span className="sw" style={{ background: "#8A8F98" }} />Férias</span>
         <span className="item"><span className="sw" style={{ background: "#5B5F6B" }} />Feriado (sem plantão)</span>
         <span className="item"><span className="sw" style={{ background: "#6B7280" }} />OFF — folga do ciclo 12x36</span>
+        <span className="item"><span className="sw" style={{ background: "#7CCBB0" }} />TR — treinamento CIEE (aprendiz)</span>
         {temRascunho && <span className="item"><span className="sw" style={{ background: "#fff", border: "1px dashed #E8752E" }} />Tracejado laranja = rascunho (só supervisor vê)</span>}
       </div>
 

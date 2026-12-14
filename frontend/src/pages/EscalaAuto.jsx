@@ -79,7 +79,7 @@ function Resultado({ dados, titulo }) {
       )}
       <Grade dados={dados} />
       <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 6 }}>
-        F = folga (FC = compensatória) · FE = feriado sem plantão · P = plantão · FÉR = férias · AT = atestado · · = trabalho
+        F = folga (FC = compensatória) · FE = feriado sem plantão · P = plantão · TR = treinamento CIEE (aprendiz) · FÉR = férias · AT = atestado · · = trabalho
       </div>
     </div>
   );
@@ -90,13 +90,31 @@ function Importar({ showToast }) {
   const [atualizar, setAtualizar] = useState(true);
   const [rel, setRel] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [xlsx, setXlsx] = useState(null); // { nome, b64 }
+  const [conf, setConf] = useState(null);
   const { confirm, confirmState, resolveConfirm } = useConfirm();
+
+  const escolherArquivo = (e) => {
+    const f = e.target.files?.[0];
+    if (!f) { setXlsx(null); return; }
+    const rd = new FileReader();
+    rd.onload = () => setXlsx({ nome: f.name, b64: String(rd.result).split(",")[1] });
+    rd.readAsDataURL(f);
+  };
+
+  const conferir = async () => {
+    setBusy(true);
+    try {
+      setConf(await api.post("/escala5x2/conferir", { a_partir: aPartir, xlsx_base64: xlsx?.b64 || null }));
+    } catch (e) { showToast(e.message || "Erro ao conferir."); }
+    setBusy(false);
+  };
 
   const rodar = async (aplicar) => {
     if (aplicar && !(await confirm(`Aplicar a planilha 5x2 a partir de ${formatBR(aPartir)}? Isso grava a escala, plantões, folgas e férias da planilha no sistema.`))) return;
     setBusy(true);
     try {
-      setRel(await api.post("/escala5x2/importar", { a_partir: aPartir, aplicar, atualizar_cadastro: atualizar }));
+      setRel(await api.post("/escala5x2/importar", { a_partir: aPartir, aplicar, atualizar_cadastro: atualizar, xlsx_base64: xlsx?.b64 || null }));
       showToast(aplicar ? "Planilha importada." : "Simulação concluída (nada foi gravado).");
     } catch (e) { showToast(e.message || "Erro ao importar."); }
     setBusy(false);
@@ -111,16 +129,41 @@ function Importar({ showToast }) {
           <label style={{ fontSize: 12.5 }}><input type="checkbox" checked={atualizar} onChange={(e) => setAtualizar(e.target.checked)} /> Atualizar cadastro (escala 5x2, horário e período)</label>
         </div>
       </div>
+      <div className="field" style={{ marginBottom: 10 }}>
+        <label>Planilha (.xlsx) — opcional; sem ela usa a planilha que está no servidor</label>
+        <input type="file" accept=".xlsx" onChange={escolherArquivo} />
+        {xlsx && <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Usando: {xlsx.nome}</div>}
+      </div>
       <div style={{ display: "flex", gap: 8 }}>
+        <button className="btn btn-ghost" disabled={busy} onClick={conferir}>Conferir com o sistema</button>
         <button className="btn btn-ghost" disabled={busy} onClick={() => rodar(false)}>Simular</button>
         <button className="btn btn-primary" disabled={busy} onClick={() => rodar(true)}>Aplicar</button>
       </div>
+      {conf && (
+        <div style={{ marginTop: 12, fontSize: 12.5 }}>
+          <div className="info-box">Conferência a partir de {formatBR(conf.a_partir)}: {conf.iguais} dia(s) iguais à planilha, {conf.diferencas.length} diferença(s).</div>
+          {conf.pessoas.filter((p) => !p.sistema).map((p, i) => <div key={i} style={{ color: "#A32E42" }}>{p.planilha}: {p.motivo}</div>)}
+          <div style={{ maxHeight: 220, overflow: "auto" }}>
+            {conf.diferencas.map((x, i) => (
+              <div key={i} style={{ padding: "3px 0", borderBottom: "1px solid var(--border)" }}>
+                <b>{x.pessoa}</b> · {formatBR(x.data)} · planilha {x.planilha}, sistema {x.sistema || "—"} <span style={{ color: "var(--text-muted)" }}>({x.motivo})</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {rel && (
         <div style={{ marginTop: 12, fontSize: 12.5 }}>
           <div className="info-box">{rel.aplicado ? "Aplicado" : "Simulação"} a partir de {formatBR(rel.a_partir)} — {rel.pessoas.length} pessoa(s) casadas.
             {" "}{Object.entries(rel.totais || {}).map(([k, v]) => `${k}: ${v}`).join(" · ")}</div>
+          <div style={{ marginTop: 4 }}>
+            <details><summary style={{ cursor: "pointer" }}>Nomes: planilha → sistema ({rel.pessoas.length})</summary>
+              {rel.pessoas.map((p, i) => <div key={i}>• {p.planilha} → {p.sistema} ({p.equipe})</div>)}
+            </details>
+          </div>
+          {(rel.aprendizes || []).length > 0 && <div style={{ color: "var(--text-muted)" }}>Aprendizes (escala fixa, TR = treinamento): {rel.aprendizes.map((a) => a.nome).join(", ")}</div>}
           {rel.nao_encontradas.length > 0 && <div style={{ color: "#A32E42" }}>Não encontradas: {rel.nao_encontradas.map((n) => n.planilha).join(", ")}</div>}
-          {rel.ignoradas.length > 0 && <div style={{ color: "var(--text-muted)" }}>Ignoradas (liderança/aprendiz): {rel.ignoradas.map((n) => n.nome).join(", ")}</div>}
+          {rel.ignoradas.length > 0 && <div style={{ color: "var(--text-muted)" }}>Ignoradas (liderança/aprendiz, cobertura): {rel.ignoradas.map((n) => n.nome).join(", ")}</div>}
           {rel.avisos.map((a, i) => <div key={i}>• {a}</div>)}
           {rel.feriados && <div style={{ marginTop: 6 }}><b>Feriados:</b> {rel.feriados.criados.length} novos, {rel.feriados.ja_existiam.length} já cadastrados (pontos facultativos ficam de fora).</div>}
           {rel.intervalos && (

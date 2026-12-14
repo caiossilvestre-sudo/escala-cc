@@ -9,7 +9,7 @@ from app.db.models import Colaborador, Ferias
 from app.db.session import get_db
 from app.escala5x2.ajuste import aplicar_ajuste, avaliar as avaliar_ajuste, validar_pedido
 from app.escala5x2.gerador import aplicar, descartar, gerar, publicar, verificar
-from app.escala5x2.importar import importar
+from app.escala5x2.importar import conferir as conferir_planilha, importar
 from app.escala5x2.models import EscalaDia, EscalaRevisao, FeriasAnalise
 from app.db.models import Aviso
 from app.escala5x2.regras import EQUIPES_ESCALA, analisar_ferias, carregar_grade, feriados_set, get_config, periodo_de, pessoas_da_escala, validar_folga
@@ -126,11 +126,31 @@ class ImportarIn(BaseModel):
     a_partir: date = date(2026, 12, 14)
     aplicar: bool = False
     atualizar_cadastro: bool = False
+    xlsx_base64: str | None = None  # planilha enviada pela tela; sem ela usa backend/data/escala_5x2.json
+
+
+def _dados_xlsx(b64: str | None):
+    """Planilha .xlsx enviada pela tela (base64) -> mesmo formato do JSON. None = usa o JSON do servidor."""
+    if not b64:
+        return None
+    import base64, tempfile
+    from pathlib import Path
+    try:
+        from app.escala5x2.extrair_planilha import extrair
+        raw = base64.b64decode(b64.split(",")[-1])
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "planilha.xlsx"
+            f.write_bytes(raw)
+            return extrair(f)
+    except ImportError:
+        raise HTTPException(500, "Falta o pacote openpyxl no servidor: rode 'venv/bin/pip install openpyxl' na pasta backend e reinicie o serviço.")
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, f"Não consegui ler a planilha: {e}")
 
 
 @router.post("/importar")
 def importar_planilha(body: ImportarIn, request: Request, db: Session = Depends(get_db), user: Colaborador = Depends(require_admin)):
-    rel = importar(db, body.a_partir, body.aplicar, body.atualizar_cadastro)
+    rel = importar(db, body.a_partir, body.aplicar, body.atualizar_cadastro, dados=_dados_xlsx(body.xlsx_base64))
     if body.aplicar:
         log_action(db, request, user, "importar_escala_5x2", "escala_dia", None, {"a_partir": body.a_partir.isoformat(), "totais": rel["totais"]})
     return rel
@@ -222,3 +242,9 @@ def ajuste(body: AjusteIn, request: Request, db: Session = Depends(get_db), user
         antes = aplicar_ajuste(db, alvo, body.data, body.codigo)
         log_action(db, request, user, "ajuste_escala", "escala_dia", alvo.id, {"data": body.data.isoformat(), "antes": antes, "depois": body.codigo, "avisos": [a["texto"] for a in res["avisos"] if a["nivel"] == "atencao"]})
     return {"aplicado": body.aplicar, **res}
+
+
+@router.post("/conferir")
+def conferir_importacao(body: ImportarIn, db: Session = Depends(get_db), user: Colaborador = Depends(require_admin)):
+    """Compara a planilha (enviada ou a do servidor) com o que o sistema mostra, sem gravar nada."""
+    return conferir_planilha(db, body.a_partir, _dados_xlsx(body.xlsx_base64))

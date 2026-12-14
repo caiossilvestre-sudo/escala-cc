@@ -14,7 +14,7 @@ from app.escala5x2.models import EscalaDia, EscalaRevisao, FeriasAnalise
 
 EQUIPES_ESCALA = ("Suporte N1", "Suporte N2")
 TRABALHA = {"T", "P"}
-FOLGAS = {"F", "FC", "FS", "FE", "FÉR", "AT", "OFF", "SOL"}
+FOLGAS = {"F", "FC", "FS", "FE", "FÉR", "AT", "OFF", "SOL", "TR"}
 DIAS_PT = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
 
 _MIN_N1_DEZ = {"Matutino": {"util": 4, "sab": 2, "dom": 2, "fer": 2, "util_ferias": 3},
@@ -26,8 +26,12 @@ _MIN_N2 = {"Matutino": {"util": 3, "sab": 2, "dom": 1, "fer": 1, "util_ferias": 
 
 CONFIG_PADRAO = {
     "mulheres": ["Janaina", "Mayara"],          # domingo sim, domingo não + 2 domingos de folga/mês
-    "fixos_semana": ["Carlos", "João Celso"],   # seg–sex fixos, folgam sáb/dom (madrugada e jovem aprendiz)
-    "fixos_trabalham_feriado": ["Carlos"],      # Carlos trabalha seg–sex inclusive feriados; o aprendiz não
+    "fixos_semana": ["Carlos"],                 # seg–sex fixos, folgam sáb/dom (madrugada)
+    "fixos_trabalham_feriado": ["Carlos"],      # Carlos trabalha seg–sex inclusive feriados; aprendiz não
+    # jovem aprendiz: escala fixa seg–sex, sáb/dom F, feriado FE; 1 dia da semana de treinamento CIEE (código TR),
+    # que varia: marque no Cronograma (clique na célula > TR) ou fixe um dia padrão em "treino_padrao" (0=seg ... 4=sex)
+    "aprendizes": ["João Celso", "Beatriz", "Flávio"],
+    "treino_padrao": {},
     "exatos": {"Suporte N1": ["dom", "fer"], "Suporte N2": ["sab", "dom", "fer"]},  # dias em que o quadro é EXATO (nem mais, nem menos)
     "folgas_fixas": {"Hugo": ["2027-01-01", "2027-01-02"]},  # folgas combinadas (nome → datas), entram como F
     "max_dias_seguidos": 5,
@@ -86,9 +90,27 @@ def periodo_de(c: Colaborador) -> str | None:
     return "Matutino" if _h(c.horario_inicio) < 12 else "Vespertino"
 
 
+def eh_aprendiz(c: Colaborador, cfg: dict) -> bool:
+    n = norm(c.nome)
+    return any(norm(f) in n for f in cfg.get("aprendizes", []))
+
+
 def eh_fixo(c: Colaborador, cfg: dict) -> bool:
     n = norm(c.nome)
-    return periodo_de(c) in ("Madrugada", None) or any(norm(f) in n for f in cfg["fixos_semana"])
+    return periodo_de(c) in ("Madrugada", None) or any(norm(f) in n for f in cfg["fixos_semana"]) or eh_aprendiz(c, cfg)
+
+
+def codigo_fixo_aprendiz(c: Colaborador, d: date, cfg: dict, feriado: bool) -> str:
+    """Código do dia de um aprendiz: sáb/dom F, feriado FE, dia de treinamento TR, senão T."""
+    if d.weekday() >= 5:
+        return "F"
+    if feriado:
+        return "FE"
+    n = norm(c.nome)
+    for nome, wd in (cfg.get("treino_padrao") or {}).items():
+        if norm(nome) in n and d.weekday() == int(wd):
+            return "TR"
+    return "T"
 
 
 def eh_mulher(c: Colaborador, cfg: dict) -> bool:

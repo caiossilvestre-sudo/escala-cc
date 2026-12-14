@@ -9,11 +9,11 @@ from sqlalchemy.orm import Session
 from app.db.models import Colaborador
 from app.escala5x2.models import EscalaDia
 from app.escala5x2.regras import (
-    TRABALHA, EQUIPES_ESCALA, carregar_grade, feriados_set, get_config, inicio_semana, minimo, periodo_de, pessoas_da_escala, tipo_dia,
+    TRABALHA, EQUIPES_ESCALA, eh_aprendiz, carregar_grade, feriados_set, get_config, inicio_semana, minimo, periodo_de, pessoas_da_escala, tipo_dia,
 )
 
-CODIGOS = ("T", "F")
-NAO_FOLGA = {"FÉR", "AT"}  # ausências que não contam como folga da escala
+CODIGOS = ("T", "F", "TR")  # TR = treinamento CIEE (só aprendiz)
+NAO_FOLGA = {"FÉR", "AT", "TR"}  # ausências que não contam como folga da escala
 
 
 def _fmt(d: date) -> str:
@@ -24,6 +24,8 @@ def avaliar(db: Session, alvo: Colaborador, d: date, codigo: str) -> dict:
     """Simula o ajuste e devolve os avisos, sem gravar."""
     cfg = get_config(db)
     avisos: list[dict] = []
+    if eh_aprendiz(alvo, cfg):
+        return {"codigo_antes": carregar_grade(db, [alvo], d, d).get((alvo.id, d)), "avisos": [{"nivel": "info", "texto": "Aprendiz: escala fixa (seg–sex, sáb/dom folga). TR = dia de treinamento CIEE; não entra na cobertura."}]}
     ini, fim = inicio_semana(d) - timedelta(days=7), inicio_semana(d) + timedelta(days=13)
     g = carregar_grade(db, [alvo], ini, fim)
     antes = g.get((alvo.id, d))
@@ -67,7 +69,9 @@ def avaliar(db: Session, alvo: Colaborador, d: date, codigo: str) -> dict:
 def validar_pedido(db: Session, alvo: Colaborador, d: date, codigo: str) -> str | None:
     """Mensagem de bloqueio, ou None se pode ajustar."""
     if codigo not in CODIGOS:
-        return "Código inválido: use T (trabalha) ou F (folga)."
+        return "Código inválido: use T (trabalha), F (folga) ou TR (treinamento, só aprendiz)."
+    if codigo == "TR" and not eh_aprendiz(alvo, get_config(db)):
+        return "TR (treinamento CIEE) vale só para aprendiz."
     if alvo.escala_tipo != "5x2" or alvo.equipe not in EQUIPES_ESCALA:
         return "Só dá para ajustar a escala 5x2 do Suporte N1/N2."
     g = carregar_grade(db, [alvo], d, d, incluir_rascunho=True)

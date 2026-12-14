@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.db.models import Colaborador, Feriado, Ferias, Plantao, SolicitacaoFolga
 from app.escala5x2.gerador import registrar_dominio
 from app.escala5x2.models import EscalaDia
-from app.escala5x2.regras import eh_fixo, get_config, norm
+from app.escala5x2.regras import EQUIPES_ESCALA, TRABALHA, carregar_grade, codigo_fixo_aprendiz, eh_aprendiz, eh_fixo, get_config, norm
 
 ARQUIVO_PADRAO = Path(__file__).resolve().parents[2] / "data" / "escala_5x2.json"
 CARGOS_LIDERANCA = ("lider", "supervis", "coorden", "gerente")
@@ -81,8 +81,9 @@ def _limpar_dominio(db: Session, a_partir: date, todos: list[Colaborador], rel: 
 
 
 def importar(db: Session, a_partir: date, aplicar: bool = False, atualizar_cadastro: bool = False,
-             incluir_liderancas: bool = False, arquivo: Path | None = None) -> dict:
-    dados = json.loads((arquivo or ARQUIVO_PADRAO).read_text(encoding="utf-8"))
+             incluir_liderancas: bool = False, arquivo: Path | None = None, dados: dict | None = None) -> dict:
+    if dados is None:
+        dados = json.loads((arquivo or ARQUIVO_PADRAO).read_text(encoding="utf-8"))
     cfg = get_config(db)
     todos = db.query(Colaborador).filter(Colaborador.status == "ativo").all()
     rel = {"a_partir": a_partir.isoformat(), "aplicado": aplicar, "pessoas": [], "nao_encontradas": [], "ignoradas": [], "avisos": [], "totais": {}, "removidos": []}
@@ -160,11 +161,92 @@ def importar(db: Session, a_partir: date, aplicar: bool = False, atualizar_cadas
     rel["intervalos"] = {"atualizados": [], "nao_encontrados": [], "ambiguos": []}
     if atualizar_cadastro:
         _aplicar_intervalos(dados.get("intervalos", []), todos, rel["intervalos"])
+    rel["aprendizes"] = _fixos_aprendizes(db, cfg, todos, a_partir, _ultimo_dia(dados), atualizar_cadastro)
     if aplicar:
         db.commit()
     else:
         db.rollback()
     return rel
+
+
+def _ultimo_dia(dados: dict) -> date:
+    ult = date(2026, 12, 31)
+    for linhas in dados["setores"].values():
+        for ln in linhas:
+            for iso in ln["dias"]:
+                ult = max(ult, date.fromisoformat(iso))
+    return ult
+
+
+def _fixos_aprendizes(db: Session, cfg: dict, todos: list[Colaborador], a_partir: date, ate: date, atualizar_cadastro: bool) -> list[dict]:
+    """Aprendiz (CIEE): escala fixa seg-sex, sáb/dom F, feriado FE, dia de treinamento TR. Não vem na planilha de cobertura,
+    então é gerada aqui para o período importado. Ajustes manuais (origem 'manual', ex.: o dia de TR) ficam como estão."""
+    feriados = {f.data for f in db.query(Feriado).filter(Feriado.data >= a_partir, Feriado.data <= ate, Feriado.tipo == "obrigatorio")}
+    out = []
+    for c in todos:
+        if c.equipe not in EQUIPES_ESCALA or not eh_aprendiz(c, cfg):
+            continue
+        if atualizar_cadastro:
+            c.escala_tipo = "5x2"
+        n, d = 0, a_partir
+        while d <= ate:
+            cod = codigo_fixo_aprendiz(c, d, cfg, d in feriados)
+            r = db.query(EscalaDia).filter(EscalaDia.colaborador_id == c.id, EscalaDia.data == d).first()
+            if r is None:
+                db.add(EscalaDia(colaborador_id=c.id, data=d, codigo=cod, origem="planilha"))
+                n += 1
+            elif r.origem != "manual" and r.status == "publicada":
+                if r.codigo != cod:
+                    n += 1
+                r.codigo, r.origem = cod, "planilha"
+            d += timedelta(days=1)
+        out.append({"nome": c.nome, "equipe": c.equipe, "dias": n})
+    return out
+
+
+def conferir(db: Session, a_partir: date, dados: dict | None = None, arquivo: Path | None = None) -> dict:
+    """Compara a planilha com o que o sistema mostra hoje (escala + férias/atestado/folgas aprovadas por cima).
+    Devolve só as diferenças, com a causa provável de cada uma."""
+    if dados is None:
+        dados = json.loads((arquivo or ARQUIVO_PADRAO).read_text(encoding="utf-8"))
+    todos = db.query(Colaborador).filter(Colaborador.status == "ativo").all()
+    cfg = get_config(db)
+    cat = lambda c: "T" if c in TRABALHA or c == "TR" else ("FÉR" if c in ("FÉR", "AT") else "F")  # noqa: E731
+    difs, pessoas, ok = [], [], 0
+    for equipe, linhas in dados["setores"].items():
+        for ln in linhas:
+            col, alvos, cad = _achar(db, ln["nome"], equipe, dados["cadastro"], todos)
+            if col is None:
+                pessoas.append({"planilha": ln["nome"], "sistema": None, "motivo": "não encontrada no cadastro" if not alvos else "nome ambíguo: " + ", ".join(a.nome for a in alvos)})
+                continue
+            cargo = norm((cad or {}).get("cargo") or "")
+            if col.role in ("admin", "supervisor") or any(x in cargo for x in CARGOS_LIDERANCA) or "aprendiz" in cargo or eh_aprendiz(col, cfg):
+                continue
+            iso_ate = max(ln["dias"]) if ln["dias"] else a_partir.isoformat()
+            g = carregar_grade(db, [col], a_partir, date.fromisoformat(iso_ate))
+            linhas_db = {r.data: r for r in db.query(EscalaDia).filter(EscalaDia.colaborador_id == col.id, EscalaDia.data >= a_partir)}
+            n_dif = 0
+            for iso, cod in sorted(ln["dias"].items()):
+                d = date.fromisoformat(iso)
+                if d < a_partir:
+                    continue
+                vis = g.get((col.id, d))
+                if vis is not None and cat(vis) == cat(cod):
+                    ok += 1
+                    continue
+                r = linhas_db.get(d)
+                if r is not None and r.origem == "manual":
+                    motivo = "ajuste manual no sistema"
+                elif r is None:
+                    motivo = "sem registro da escala no sistema (importe de novo)"
+                elif r.codigo != cod:
+                    motivo = f"escala do sistema diz {r.codigo} (origem {r.origem})"
+                else:
+                    motivo = "coberto por férias/atestado/folga solicitada"
+                n_dif += 1
+                difs.append({"pessoa": col.nome, "equipe": col.equipe, "data": iso, "planilha": cod, "sistema": vis, "motivo": motivo})
+            pessoas.append({"planilha": ln["nome"], "sistema": col.nome, "diferencas": n_dif})
+    return {"a_partir": a_partir.isoformat(), "iguais": ok, "diferencas": difs, "pessoas": pessoas}
 
 
 def imprimir(r: dict) -> None:
@@ -179,6 +261,8 @@ def imprimir(r: dict) -> None:
         print("  NÃO ENCONTRADAS no cadastro (ajustar o nome/cadastro e rodar de novo): " + ", ".join(n["planilha"] for n in r["nao_encontradas"]))
     if r["ignoradas"]:
         print("  Ignoradas (liderança/aprendiz): " + ", ".join(n["nome"] for n in r["ignoradas"]))
+    for a in r.get("aprendizes", []):
+        print(f"  Aprendiz (escala fixa seg–sex, sáb/dom F, TR = treinamento): {a['nome']} ({a['equipe']}) — {a['dias']} dia(s) gravados")
     if r["removidos"]:
         print(f"  Removidos da importação anterior ({len(r['removidos'])}):")
         for x in r["removidos"]:
@@ -201,12 +285,27 @@ if __name__ == "__main__":
     ap.add_argument("--aplicar", action="store_true")
     ap.add_argument("--atualizar-cadastro", action="store_true")
     ap.add_argument("--incluir-liderancas", action="store_true")
+    ap.add_argument("--conferir", action="store_true", help="compara a planilha com o sistema e lista as diferenças (não grava)")
+    ap.add_argument("--xlsx", type=Path, default=None, help="usa direto a planilha .xlsx (precisa de openpyxl) em vez do JSON")
     ap.add_argument("--json", action="store_true", help="mostra o relatório bruto em JSON")
     a = ap.parse_args()
     Base.metadata.create_all(bind=engine)
     s = SessionLocal()
     try:
-        r = importar(s, date.fromisoformat(a.a_partir), a.aplicar, a.atualizar_cadastro, a.incluir_liderancas, a.arquivo)
+        dados = None
+        if a.xlsx:
+            from app.escala5x2.extrair_planilha import extrair
+            dados = extrair(a.xlsx)
+        if a.conferir:
+            c = conferir(s, date.fromisoformat(a.a_partir), dados, a.arquivo)
+            print(f"Conferência a partir de {a.a_partir}: {c['iguais']} dias iguais, {len(c['diferencas'])} diferença(s)")
+            for p in c["pessoas"]:
+                if p.get("sistema") is None:
+                    print(f"  ? {p['planilha']}: {p['motivo']}")
+            for x in c["diferencas"]:
+                print(f"  {x['pessoa'][:24]:<24} {x['data']}  planilha={x['planilha']:<4} sistema={x['sistema']}  -> {x['motivo']}")
+            raise SystemExit(0)
+        r = importar(s, date.fromisoformat(a.a_partir), a.aplicar, a.atualizar_cadastro, a.incluir_liderancas, a.arquivo, dados)
     finally:
         s.close()
     if a.json:

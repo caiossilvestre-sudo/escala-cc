@@ -5,11 +5,12 @@ import { formatBR, weekdayAbbrev } from "../lib/helpers";
 /** Ajuste manual de um dia da escala 5x2 (T <-> F), com conferência das regras antes de salvar. */
 export function AjusteDiaModal({ alvo, onClose, onSalvo }) {
   const { colaborador, dateStr, atual } = alvo;
-  const [codigo, setCodigo] = useState(atual === "F" ? "F" : "T");
+  const inicial = atual === "F" || atual === "TR" ? atual : "T";
+  const [codigo, setCodigo] = useState(inicial);
   const [res, setRes] = useState(null);
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
-  const mudou = codigo !== (atual === "F" ? "F" : "T");
+  const mudou = codigo !== inicial;
 
   useEffect(() => {
     let vivo = true;
@@ -35,7 +36,7 @@ export function AjusteDiaModal({ alvo, onClose, onSalvo }) {
 
   const opt = (c, titulo, sub) => (
     <button type="button" onClick={() => setCodigo(c)} className="btn"
-      style={{ flex: 1, padding: "10px 8px", border: `2px solid ${codigo === c ? "var(--primary)" : "var(--border)"}`, background: codigo === c ? "var(--primary-soft, #FFF3EA)" : "white", textAlign: "center", lineHeight: 1.3 }}>
+      style={{ flex: 1, padding: "10px 4px", fontSize: 12.5, border: `2px solid ${codigo === c ? "var(--primary)" : "var(--border)"}`, background: codigo === c ? "var(--primary-soft, #FFF3EA)" : "white", textAlign: "center", lineHeight: 1.3 }}>
       <div style={{ fontWeight: 700 }}>{c} — {titulo}</div>
       <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{sub}</div>
     </button>
@@ -47,11 +48,12 @@ export function AjusteDiaModal({ alvo, onClose, onSalvo }) {
       <div style={{ background: "white", borderRadius: 14, padding: 22, maxWidth: 460, width: "100%", boxShadow: "0 20px 60px rgba(0,0,0,.25)" }}>
         <div style={{ fontWeight: 700, fontSize: 15 }}>Ajustar escala</div>
         <div style={{ fontSize: 13, color: "var(--text-muted)", margin: "4px 0 14px" }}>
-          {colaborador.nome} · {weekdayAbbrev(dateStr)} {formatBR(dateStr)} · hoje: <b>{atual === "F" ? "Folga" : "Trabalha"}</b>
+          {colaborador.nome} · {weekdayAbbrev(dateStr)} {formatBR(dateStr)} · hoje: <b>{inicial === "F" ? "Folga" : inicial === "TR" ? "Treinamento CIEE" : "Trabalha"}</b>
         </div>
         <div style={{ display: "flex", gap: 8 }}>
           {opt("T", "Trabalha", "dia normal de trabalho")}
           {opt("F", "Folga", "conta como uma das 2 da semana")}
+          {opt("TR", "Treino", "CIEE (só aprendiz)")}
         </div>
         {mudou && !erro && !res && <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 12 }}>Conferindo as regras…</div>}
         {mudou && avisos.length > 0 && (

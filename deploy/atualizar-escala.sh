@@ -6,6 +6,7 @@
 #   bash /opt/escala_app/deploy/atualizar-escala.sh                  # a partir de 14/12/2026
 #   bash /opt/escala_app/deploy/atualizar-escala.sh 2026-12-14       # outra data de início
 #   bash /opt/escala_app/deploy/atualizar-escala.sh 2026-12-14 --sim # só simula, sem perguntar nada
+#   bash /opt/escala_app/deploy/atualizar-escala.sh 2026-12-14 --conferir # só compara planilha x sistema (lista as diferenças)
 #
 # O que faz, em ordem: 1) backup do banco  2) SIMULA e mostra o relatório  3) pergunta  4) aplica
 set -euo pipefail
@@ -22,6 +23,7 @@ elif [ -f "venv/bin/activate"  ]; then source venv/bin/activate
 elif [ -f "$APP/.venv/bin/activate" ]; then source "$APP/.venv/bin/activate"
 else echo "ERRO: não achei o venv do backend (.venv ou venv)."; exit 1; fi
 
+python -c "import openpyxl" 2>/dev/null || pip install -q openpyxl   # necessário para importar o .xlsx pela tela
 [ -f data/escala_5x2.json ] || { echo "ERRO: backend/data/escala_5x2.json não existe (faça o git pull)."; exit 1; }
 
 # --- 1) backup --------------------------------------------------------------
@@ -38,6 +40,11 @@ if [ "$SO_SIMULAR" != "--sim" ]; then
   fi
 fi
 
+if [ "$SO_SIMULAR" = "--conferir" ]; then
+  python -m app.escala5x2.importar --a-partir "$A_PARTIR" --conferir
+  exit 0
+fi
+
 # --- 2) simulação -----------------------------------------------------------
 echo; echo ">>> SIMULAÇÃO (nada é gravado) a partir de $A_PARTIR"
 python -m app.escala5x2.importar --a-partir "$A_PARTIR" --atualizar-cadastro
@@ -48,5 +55,7 @@ echo
 read -r -p "Conferiu o relatório? Aplicar no banco? (digite sim): " R
 [ "$R" = "sim" ] || { echo "Cancelado. Nada foi gravado."; exit 0; }
 python -m app.escala5x2.importar --a-partir "$A_PARTIR" --atualizar-cadastro --aplicar
+echo; echo ">>> Conferência (planilha x sistema):"
+python -m app.escala5x2.importar --a-partir "$A_PARTIR" --conferir
 echo; echo ">>> Pronto. Abra o Cronograma (Ctrl+F5) para conferir."
 echo ">>> Para desfazer: pg_restore --clean --dbname=\"\$URL\" $ARQ  (peça ajuda antes de restaurar)."
