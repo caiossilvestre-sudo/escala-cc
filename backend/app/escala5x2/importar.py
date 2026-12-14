@@ -119,7 +119,8 @@ def importar(db: Session, a_partir: date, aplicar: bool = False, atualizar_cadas
                 totais[cod] = totais.get(cod, 0) + 1
                 existe = db.query(EscalaDia).filter(EscalaDia.colaborador_id == col.id, EscalaDia.data == d).first()
                 if existe:
-                    existe.codigo, existe.origem = cod, "planilha"
+                    if existe.origem != "manual":  # ajuste manual feito no sistema não é desfeito pela importação
+                        existe.codigo, existe.origem = cod, "planilha"
                 else:
                     db.add(EscalaDia(colaborador_id=col.id, data=d, codigo=cod, origem="planilha"))
                 if cod in ("P", "FC", "FS"):

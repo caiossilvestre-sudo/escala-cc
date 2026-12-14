@@ -30,7 +30,7 @@ CONFIG_PADRAO = {
     "fixos_trabalham_feriado": ["Carlos"],      # Carlos trabalha seg–sex inclusive feriados; aprendiz não
     # jovem aprendiz: escala fixa seg–sex, sáb/dom F, feriado FE; 1 dia da semana de treinamento CIEE (código TR),
     # que varia: marque no Cronograma (clique na célula > TR) ou fixe um dia padrão em "treino_padrao" (0=seg ... 4=sex)
-    "aprendizes": ["João Celso", "Beatriz", "Flávio"],
+    "aprendizes": ["João Celso", "João C S N S", "Beatriz", "Flávio"],  # no cadastro o nome vem abreviado ("JOÃO C S N S")
     "treino_padrao": {},
     "exatos": {"Suporte N1": ["dom", "fer"], "Suporte N2": ["sab", "dom", "fer"]},  # dias em que o quadro é EXATO (nem mais, nem menos)
     "folgas_fixas": {"Hugo": ["2027-01-01", "2027-01-02"]},  # folgas combinadas (nome → datas), entram como F
