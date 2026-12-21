@@ -1,0 +1,18 @@
+{
+  "_obs": "Feriados tratados como PLANTÃO (P). A folga compensatória (FC) é uma folga que JÁ existe na escala: só muda o rótulo, ninguém tem a escala alterada.",
+  "itens": [
+    {"equipe": "Suporte N1", "nome": "Pedro", "feriado": "2026-12-25", "folga": "2027-01-02"},
+    {"equipe": "Suporte N1", "nome": "Kelvin", "feriado": "2026-12-25", "folga": "2027-01-04"},
+    {"equipe": "Suporte N1", "nome": "Estevão", "feriado": "2026-12-25", "folga": "2027-01-07"},
+    {"equipe": "Suporte N1", "nome": "Luiz Otavio", "feriado": "2026-12-25", "folga": "2027-01-10"},
+    {"equipe": "Suporte N1", "nome": "Carlos", "feriado": "2027-01-01", "folga": "2027-01-04"},
+    {"equipe": "Suporte N1", "nome": "Luan", "feriado": "2027-01-01", "folga": "2027-01-16"},
+    {"equipe": "Suporte N1", "nome": "Tiago", "feriado": "2027-01-01", "folga": "2027-01-10"},
+    {"equipe": "Suporte N1", "nome": "Luca", "feriado": "2027-01-01", "folga": "2027-01-09"},
+    {"equipe": "Suporte N1", "nome": "Gabriel", "feriado": "2027-01-01", "folga": "2027-01-10"},
+    {"equipe": "Suporte N2", "nome": "Davi", "feriado": "2026-12-25", "folga": "2026-12-29"},
+    {"equipe": "Suporte N2", "nome": "Mayara", "feriado": "2026-12-25", "folga": "2026-12-28"},
+    {"equipe": "Suporte N2", "nome": "Emanuel", "feriado": "2027-01-01", "folga": "2027-01-05"},
+    {"equipe": "Suporte N2", "nome": "Guilherme", "feriado": "2027-01-01", "folga": "2027-01-10"}
+  ]
+}

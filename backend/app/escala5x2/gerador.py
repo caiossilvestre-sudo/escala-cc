@@ -163,7 +163,7 @@ def gerar(db: Session, equipe: str, ini: date, fim: date, seed: int = 7, restart
                 for i, p in enumerate(livres):
                     if i < r:
                         st[p.id]["fer"] += 1
-                        if d <= corte_fc:  # regra antiga (até 13/12): plantão + FC em até 7 dias
+                        if d <= corte_fc:  # feriado = plantão (P) + FC em até 7 dias
                             g[(p.id, d)] = "P"
                             st[p.id]["debitos"].append({"ini": _d(d, 1), "fim": _d(d, 7)})
                         else:  # regra nova: trabalha como dia normal, sem P e sem FC

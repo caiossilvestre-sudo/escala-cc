@@ -36,7 +36,7 @@ CONFIG_PADRAO = {
     "folgas_fixas": {"Hugo": ["2027-01-01", "2027-01-02"]},  # folgas combinadas (nome → datas), entram como F
     "max_dias_seguidos": 5,
     "folgas_por_semana": 2,
-    "fc_ate_plantao": "2026-12-13",  # FC (folga compensatória) só para plantão de feriado até esta data; depois não existe mais
+    "fc_ate_plantao": "2099-12-31",  # feriado é PLANTÃO (P) com folga compensatória (FC) até esta data (21/12: voltou a valer; antes era até 13/12)
     # mínimos de analistas por período. "ate": última data em que o bloco vale (None = sem fim)
     "minimos": {
         "Suporte N1": [{"ate": "2027-01-03", **copy.deepcopy(_MIN_N1_DEZ)}, {"ate": None, **copy.deepcopy(_MIN_N1_JAN)}],

@@ -117,3 +117,10 @@ Admin e supervisor podem trocar um dia da escala 5x2 do Suporte N1/N2 sem gerar 
 - **Aprendiz (CIEE)** — lista em `aprendizes` na configuração (padrão: João Celso, Beatriz, Flávio). Escala fixa: seg–sex trabalha (T), sáb/dom folga (F), feriado FE. O **dia de treinamento** varia: no Cronograma clique na célula do dia e escolha **TR** (ou fixe um dia padrão em `treino_padrao`, ex.: `{"Beatriz": 2}` = quarta). Aprendiz não entra na cobertura. A importação e o gerador já criam essas linhas.
 - **Folga prioriza sábado, domingo e feriado**; dia de semana só entra quando a cobertura exige (o gerador penaliza folga em dia útil).
 - **Importar pela tela** (Gestão → Escala automática → Importar, admin): escolha o `.xlsx` (opcional), "Conferir com o sistema" lista dia a dia o que difere da planilha e a causa; "Simular" mostra o pareamento de nomes (planilha → sistema); "Aplicar" grava. No servidor: `bash deploy/atualizar-escala.sh 2026-12-14 --conferir`. O upload do `.xlsx` precisa do pacote `openpyxl` no venv (o script instala).
+
+## 9. Feriado como PLANTÃO (a partir de 21/12/2026)
+
+- O feriado volta a ser **plantão (P)** para quem trabalha, com **folga compensatória (FC)**; quem folga no feriado fica como estava. Antes (14/12) era "T sem P/FC".
+- Gerador/importador: `fc_ate_plantao` passou para `2099-12-31` (P + FC em até 7 dias, folga no feriado = FE).
+- Dezembro/janeiro (já importados): a lista de quem trabalhou 25/12 e 01/01 e a folga de cada um está em `backend/data/plantao_feriado_2026.json`. A folga compensatória precisa já ser F; se for T, o item é recusado e listado (a escala nunca é alterada).
+- Aplicar no servidor (depois do deploy): `cd /opt/escala_app && bash deploy/plantao-feriado.sh` (simula, pede "sim", faz backup e grava). Os dias ficam como ajuste manual, a importação não desfaz.
