@@ -23,15 +23,27 @@ export function setSessionExpiredHandler(fn) {
   onSessionExpired = fn;
 }
 
-async function refreshAccessToken() {
-  const res = await fetch(`${API_URL}/auth/refresh`, {
-    method: "POST",
-    credentials: "include",
-  });
-  if (!res.ok) return null;
-  const data = await res.json();
-  accessToken = data.access_token;
-  return data;
+// Várias chamadas podem receber 401 ao mesmo tempo quando o token vence. Todas esperam a MESMA
+// renovação (uma só ida ao /auth/refresh); sem isso a segunda renovação falhava e derrubava o login.
+let refreshEmAndamento = null;
+
+function refreshAccessToken() {
+  if (!refreshEmAndamento) {
+    refreshEmAndamento = (async () => {
+      try {
+        const res = await fetch(`${API_URL}/auth/refresh`, { method: "POST", credentials: "include" });
+        if (!res.ok) return null;
+        const data = await res.json();
+        accessToken = data.access_token;
+        return data;
+      } catch (_) {
+        return null;
+      } finally {
+        setTimeout(() => { refreshEmAndamento = null; }, 0);
+      }
+    })();
+  }
+  return refreshEmAndamento;
 }
 
 async function request(path, { method = "GET", body, retry = true, blob = false } = {}) {

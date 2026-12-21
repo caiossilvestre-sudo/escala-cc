@@ -7,8 +7,8 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./dev.db"
     jwt_secret: str = "CHANGE-ME-INSECURE-DEFAULT-DO-NOT-USE-IN-PRODUCTION"
     jwt_algorithm: str = "HS256"
-    access_token_expire_minutes: int = 15
-    refresh_token_expire_days: int = 7
+    access_token_expire_minutes: int = 480
+    refresh_token_expire_days: int = 30
     frontend_origin: str = "http://localhost:5173"
     environment: str = "development"
     max_login_attempts: int = 5

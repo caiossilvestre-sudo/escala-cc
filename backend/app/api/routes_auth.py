@@ -101,16 +101,11 @@ def refresh(request: Request, response: Response, db: Session = Depends(get_db))
     if not user or user.status != "ativo":
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Usuário inválido.")
 
-    # Rotação: revoga o token usado e emite um novo (mitiga reuso de token roubado)
-    stored.revoked = True
-    new_raw = generate_refresh_token_raw()
-    db.add(RefreshToken(
-        colaborador_id=user.id,
-        token_hash=hash_token(new_raw),
-        expires_at=datetime.utcnow() + timedelta(days=settings.refresh_token_expire_days),
-    ))
+    # Sessão deslizante: o MESMO refresh token continua valendo e o prazo é renovado a cada uso
+    # (antes ele era trocado a cada renovação, e duas renovações simultâneas derrubavam o login).
+    stored.expires_at = datetime.utcnow() + timedelta(days=settings.refresh_token_expire_days)
     db.commit()
-    _set_refresh_cookie(response, new_raw)
+    _set_refresh_cookie(response, raw)
 
     access_token = create_access_token(subject=user.id, role=user.role)
     return TokenOut(
