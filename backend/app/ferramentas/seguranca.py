@@ -25,6 +25,8 @@ PERMISSOES = {
     "acessos.gerenciar": "Acessos do setor · alterar qualquer item/senha e organizar as seções",
     "procedimentos.consultar": "Procedimentos · consultar os POPs do próprio setor (já liberado automaticamente para N1, N2 e Monitoramento)",
     "procedimentos.todos": "Procedimentos · consultar os POPs de todos os setores",
+    "analise_os.ver": "Análise de O.S. · consultar painel, fila e retorno do técnico",
+    "analise_os.analisar": "Análise de O.S. · assumir, preencher e concluir análises",
     "escalation.infra": "Escalation · Infraestrutura (link externo)",
     "escalation.n2": "Escalation · Operações (N2)",
     "ft.admin": "Gerenciar permissões",
@@ -41,7 +43,7 @@ PRESETS = {
 IMPLICA = {"doc.editar": "doc.ver", "doc.senhas": "doc.ver", "doc.excluir": "doc.ver", "nvr.gerenciar": "doc.ver",
            "doc.solicitar": "doc.ver", "doc.tratar": "doc.ver",
            "passagem.gerenciar": "passagem.registrar", "acessos.gerenciar": "acessos.usar",
-           "procedimentos.todos": "procedimentos.consultar"}
+           "procedimentos.todos": "procedimentos.consultar", "analise_os.analisar": "analise_os.ver"}
 
 
 def normalizar_permissoes(lista) -> list[str]:

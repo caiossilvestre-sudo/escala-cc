@@ -39,6 +39,8 @@ router = APIRouter(prefix="/ferramentas", tags=["ferramentas"])
 def _migrar_colunas_novas():
     from app.ferramentas import migracao
     migracao.aplicar()
+    from app.ferramentas import analise_os
+    analise_os.iniciar_agendador()  # IXC às 9h e 15h (só com ANALISE_OS_IXC_TOKEN)
 
 
 # ------------------------------------------------------------------ helpers
@@ -842,3 +844,7 @@ router.include_router(_acessos_router)
 from app.ferramentas.routes_pops import router as _pops_router  # noqa: E402
 
 router.include_router(_pops_router)
+
+from app.ferramentas.routes_analise_os import router as _analise_os_router  # noqa: E402
+
+router.include_router(_analise_os_router)

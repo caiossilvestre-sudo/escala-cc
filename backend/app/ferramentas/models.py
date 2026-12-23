@@ -329,3 +329,47 @@ class FtPopBusca(Base):
     termo = Column(String, nullable=False)
     resultados = Column(Integer, nullable=False, default=0)
     em = Column(DateTime, default=datetime.utcnow)
+
+
+# ------------------------------------------------------ Análise de O.S.
+class FtOsAnalise(Base):
+    """Uma O.S. da agenda da assistência técnica: retrato da planilha, textos do
+    IXC e a análise do suporte antes da visita. A chave é o número da O.S., que é
+    o mesmo na planilha e no IXC."""
+    __tablename__ = "ft_os_analises"
+    id = Column(String, primary_key=True, default=gen_id)
+    os_id = Column(String, nullable=False, unique=True, index=True)
+    # agenda (planilha) — atualizado a cada consulta
+    regiao = Column(String, nullable=False)                 # aba: MIA | GAR | PPA
+    cliente = Column(String, nullable=True)
+    ftth = Column(String, nullable=True)
+    ftth_chave = Column(String, nullable=True, index=True)  # "MIA FTTH 120": mesma caixa
+    nomenclatura = Column(String, nullable=True)
+    data_visita = Column(Date, nullable=False, index=True)
+    periodo = Column(String, nullable=True)
+    data_abertura = Column(Date, nullable=True)
+    tecnico_agenda = Column(String, nullable=True)
+    reincidencia = Column(String, nullable=True)
+    observacao_agenda = Column(Text, nullable=True)
+    status_cop = Column(String, nullable=True)
+    # IXC — só texto (automático às 9h e 15h, ou colado à mão)
+    abertura_desc = Column(Text, nullable=True)
+    abertura_por = Column(String, nullable=True)
+    abertura_motivo = Column(String, nullable=True)
+    tec_desc = Column(Text, nullable=True)
+    tec_por = Column(String, nullable=True)
+    tec_diag = Column(String, nullable=True)
+    baixada_em = Column(Date, nullable=True, index=True)
+    ixc_em = Column(DateTime, nullable=True)
+    # análise do suporte
+    situacao = Column(String, nullable=False, default="pendente", index=True)  # pendente | em_analise | concluida
+    analista_id = Column(String, ForeignKey("colaboradores.id"), nullable=True)
+    assumida_em = Column(DateTime, nullable=True)
+    preenchimento = Column(String, nullable=True)           # sim | nao
+    normalizou = Column(String, nullable=True)              # sim | nao | duvida
+    massiva = Column(String, nullable=True)                 # sim | nao | duvida
+    contato = Column(String, nullable=True)                 # normal | com_problema | sem_contato
+    observacao = Column(Text, nullable=True)
+    resultado = Column(String, nullable=True)               # sem_visita | manter_visita | massiva
+    concluida_em = Column(DateTime, nullable=True, index=True)
+    criado_em = Column(DateTime, default=datetime.utcnow)

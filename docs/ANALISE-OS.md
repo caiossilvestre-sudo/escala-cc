@@ -1,0 +1,49 @@
+# Análise de O.S. (Ferramentas › Setor)
+
+O suporte valida a O.S. **antes** da visita. Se o cliente normalizou e confirmou no teste, a visita não precisa acontecer.
+
+> Este repositório é público: nunca coloque aqui o endereço da agenda, chaves, tokens nem dados de clientes. Tudo isso fica só no `.env` do servidor.
+
+## Telas
+- **Painel**: visitas evitadas, analisadas, pendentes, aberturas incorretas e visitas sem intervenção (por motivo e por quem abriu).
+- **Fila**: O.S. da agenda, de hoje em diante. Filtros por situação, agenda e **Mesmo FTTH**.
+- **Retorno do técnico**: motivo, quem abriu, descrição do atendente, análise, descrição do técnico, quem executou e diagnóstico.
+
+## Permissão
+Em qualquer tela com o botão **Permissões** (admin): colunas **Análise de O.S. › Consultar** e **Analisar**. Admin já tem tudo. Os demais começam sem acesso.
+
+## Regras
+| Resultado | Quando libera |
+|---|---|
+| Resolvida sem visita | as três perguntas respondidas e o contato = "Testou, está normal" |
+| Manter visita | cliente não normalizou, ou contato = "Ainda com problema" / "Sem contato" |
+| Rede / massiva | há massiva no local = Sim |
+
+- O contato só é pedido se o cliente normalizou ou se houver dúvida (normalizou ou massiva).
+- "Resolvida sem visita" **não altera a planilha**. Enquanto ela não disser "Normalizada", o sistema avisa que falta marcar.
+- "Sem intervenção" = diagnóstico do técnico com NORMALIZ…, SEM INTERVEN… ou IMPRODUTIV… (`_SEM_INTERVENCAO` em `analise_os.py`).
+- Assumir, concluir, reabrir, massiva e textos colados ficam no `audit_log`.
+
+## Ligações (`backend/.env`)
+| Variável | Para quê |
+|---|---|
+| `ANALISE_OS_AGENDA_URL` | endereço do Apps Script publicado (termina em `/exec`) |
+| `ANALISE_OS_AGENDA_CHAVE` | a mesma chave cadastrada no Apps Script |
+| `ANALISE_OS_IXC_TOKEN` | token de API do IXC, só leitura (`id:chave`). Vazio = descrições coladas na tela |
+| `ANALISE_OS_IXC_URL` | padrão `https://ixc.life.net.br` |
+
+- A agenda é relida no máximo uma vez por minuto. Se falhar, a tela mostra a última leitura e um aviso.
+- O IXC roda às 9h e às 15h. Para mudar: tabela `configuracoes`, chave `analise_os_horarios_ixc`, valor `09:00,15:00`.
+- O sistema não consulta a conexão do cliente e não grava login, senha PPPoE, telefone do cadastro nem endereço.
+
+Conferir as ligações (só lê):
+```
+cd /opt/escala_app/backend && source venv/bin/activate
+python -m app.ferramentas.testar_analise_os            # agenda
+python -m app.ferramentas.testar_analise_os 1234567    # agenda + uma O.S. finalizada no IXC
+```
+Os nomes de campos do IXC vieram da API padrão e ainda **não foram testados com o IXC da Life**: rode o segundo comando assim que tiver o token e confira se algum campo aparece VAZIO.
+
+## Banco e Nginx
+- Tabela nova `ft_os_analises`, criada sozinha ao reiniciar. Nenhuma tabela existente muda.
+- As rotas ficam em `/ferramentas/analise-os`, dentro do bloco `/ferramentas` que já existe no Nginx.
