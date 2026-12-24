@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { Spinner, ErrorBox } from "../components/UI";
-import { Quem, Situacao, dataBR, resumoAbertura } from "./analiseOsUtil";
+import AnaliseOsImportar from "./AnaliseOsImportar";
+import { dataHora } from "./util";
+import { CONTATO, Quem, Situacao, dataBR, resumoAbertura } from "./analiseOsUtil";
 
 const PERIODOS = [[1, "Hoje"], [7, "7 dias"], [30, "30 dias"], [90, "90 dias"]];
 
@@ -45,6 +47,7 @@ export function AnaliseOsPainel() {
         <>
           {d.falta_agenda > 0 && <div className="warn-box">{d.falta_agenda} O.S. resolvida(s) sem visita ainda não está(ão) como "Normalizada" na agenda. Avise o COP.</div>}
           {d.reagendar > 0 && <div className="warn-box">{d.reagendar} O.S. já saiu/saíram da agenda, mas o cliente precisa do técnico. Peça ao COP para reagendar.</div>}
+          {d.importacao?.atrasada && <div className="warn-box">Ninguém importou os relatórios do IXC desde {dataHora(d.importacao.em)}. Importe em Retorno do técnico.</div>}
           <div className="pp-stats">
             <Numero n={d.evitadas} rotulo="visitas evitadas" cor="var(--primary-ink)" />
             <Numero n={d.analisadas} rotulo="O.S. analisadas" />
@@ -61,6 +64,7 @@ export function AnaliseOsPainel() {
               </div>
             )}
             <div className="card"><div className="section-title">Resultado das análises</div><Barras itens={d.resultados} vazio="Nenhuma análise no período." /></div>
+            <div className="card"><div className="section-title">Retorno das visitas</div><Barras itens={d.retornos} vazio="Nenhuma O.S. baixada no período." /></div>
             <div className="card"><div className="section-title">Visitas sem intervenção, por motivo</div><Barras itens={d.sem_por_motivo} vazio="Nenhuma no período." /></div>
             <div className="card"><div className="section-title">Visitas sem intervenção, por quem abriu</div><Barras itens={d.sem_por_quem_abriu} vazio="Nenhuma no período." /></div>
             <div className="card"><div className="section-title">Visita mantida: cliente insatisfeito ({d.insatisfeitos.length})</div>
@@ -80,7 +84,7 @@ export function AnaliseOsPainel() {
 function TextoLongo({ curto, inteiro }) {
   const [aberto, setAberto] = useState(false);
   if (!inteiro) return "—";
-  const tem = inteiro.trim() !== curto || curto.length > 160;
+  const tem = inteiro.trim() !== curto || curto.length > 80;
   return (
     <>
       <div className={aberto ? "ao-inteiro" : "ao-curto"}>{aberto ? inteiro : curto}</div>
@@ -89,15 +93,43 @@ function TextoLongo({ curto, inteiro }) {
   );
 }
 
-export function AnaliseOsRetorno() {
+const CATEGORIA = { com_intervencao: ["Com intervenção", "aprovada"], sem_intervencao: ["Sem intervenção", "rejeitada"], sem_execucao: ["Sem execução", "pendente"], sem_diagnostico: ["Sem diagnóstico", "ft-desc"] };
+
+const RESPOSTA = { sim: "Sim", nao: "Não", duvida: "Em dúvida" };
+const NO_CONTATO = { normal: "Testou, está normal", com_problema: "Ainda com problema", sem_contato: "Sem contato", pendente: "Ligar depois" };
+
+/** O que o analista respondeu e escreveu antes da visita. */
+function Analise({ o }) {
+  if (o.situacao === "pendente") return <span className="pp-dica">Não analisada</span>;
+  const respostas = [["Abertura correta", RESPOSTA[o.preenchimento]], ["Normalizou", RESPOSTA[o.normalizou]], ["Massiva", RESPOSTA[o.massiva]], ["Contato", NO_CONTATO[o.contato]]].filter(([, v]) => v);
+  const doContato = o.contatos.filter((c) => c.observacao);
+  return (
+    <div className="ao-analise">
+      <Situacao o={o} />{o.preenchimento === "nao" && <> <span className="pill pendente">Abertura incorreta</span></>}
+      {o.situacao === "concluida" && <div><Quem o={o} /></div>}
+      {o.observacao ? <TextoLongo curto={o.observacao.trim()} inteiro={o.observacao} /> : <div className="pp-dica">Sem observação.</div>}
+      {respostas.length > 0 && <div className="pp-dica">{respostas.map(([n, v]) => `${n}: ${v}`).join(" · ")}</div>}
+      {doContato.map((c) => <div key={c.em} className="pp-dica"><b>{c.por}</b> no contato ({CONTATO[c.resultado]}): {c.observacao}</div>)}
+    </div>
+  );
+}
+
+export function AnaliseOsRetorno({ recebidos, aoUsar, aoImportar, showToast }) {
   const [dias, setDias] = useState(30);
   const [so, setSo] = useState(false);
-  const [d, erro] = useDados(`/ferramentas/analise-os/retorno?dias=${dias}&so_sem=${so}`);
+  const [vez, setVez] = useState(0); // relê depois de importar
+  const [importando, setImportando] = useState(!!recebidos);
+  useEffect(() => { if (recebidos) setImportando(true); }, [recebidos]);
+  const [d, erro] = useDados(`/ferramentas/analise-os/retorno?dias=${dias}&so_sem=${so}&v=${vez}`);
   return (
+    <>
+    {importando && <AnaliseOsImportar recebidos={recebidos} showToast={showToast} onFechar={() => { setImportando(false); aoUsar(); }} onGravou={() => { setImportando(false); aoUsar(); setVez((v) => v + 1); aoImportar(); }} />}
     <div className="card">
       <div className="pp-cat-topo" style={{ marginBottom: 12, alignItems: "center" }}>
         <Periodo dias={dias} setDias={setDias} />
         <button type="button" className={`ft-chip${so ? " on" : ""}`} aria-pressed={so} onClick={() => setSo((s) => !s)}>Só sem intervenção</button>
+        {d?.importacao && <span className="pp-dica">IXC importado em {dataHora(d.importacao.em)} por {d.importacao.por}</span>}
+        {d?.pode_importar && !importando && <button type="button" className="btn btn-primary btn-sm" onClick={() => setImportando(true)}>Importar do IXC</button>}
       </div>
       <ErrorBox error={erro} />
       {!d ? (!erro && <Spinner />) : !d.os.length ? <div className="empty">Nenhuma O.S. baixada no período.</div> : (
@@ -109,11 +141,11 @@ export function AnaliseOsRetorno() {
                 {d.os.map((o) => (
                   <tr key={o.os_id} className="ao-topo">
                     <td><span className="mono">{o.os_id}</span><div className="pp-dica">{dataBR(o.baixada_em)}</div></td>
-                    <td>{!o.tec_diag ? "—" : <span className={`pill ${o.sem_intervencao ? "rejeitada" : "aprovada"}`}>{o.sem_intervencao ? "Sem intervenção" : "Com intervenção"}</span>}</td>
+                    <td><span className={`pill ${CATEGORIA[o.categoria][1]}`}>{CATEGORIA[o.categoria][0]}</span></td>
                     <td>{o.abertura_motivo || o.nomenclatura}</td>
                     <td>{o.abertura_por || "—"}</td>
                     <td className="ao-desc"><TextoLongo curto={resumoAbertura(o.abertura_desc)} inteiro={o.abertura_desc} /></td>
-                    <td>{o.situacao === "pendente" ? <span className="pp-dica">Não analisada</span> : <><Situacao o={o} />{o.situacao === "concluida" && <div className="pp-dica"><Quem o={o} /></div>}</>}{o.preenchimento === "nao" && <div><span className="pill pendente" style={{ marginTop: 4 }}>Abertura incorreta</span></div>}</td>
+                    <td><Analise o={o} /></td>
                     <td className="ao-desc"><TextoLongo curto={(o.tec_desc || "").trim()} inteiro={o.tec_desc} /></td>
                     <td>{o.tec_por || "—"}</td>
                     <td>{o.tec_diag || "—"}</td>
@@ -126,5 +158,6 @@ export function AnaliseOsRetorno() {
         </>
       )}
     </div>
+    </>
   );
 }

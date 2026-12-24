@@ -15,3 +15,10 @@
 .ao-contato h4 { margin: 0 0 4px; font-size: 14px; }
 .ao-historico { margin: 12px 0; font-size: 12.5px; display: grid; gap: 6px; overflow-wrap: anywhere; }
 .ao-contato .field { margin: 10px 0; }
+.ao-soltar { display: grid; gap: 4px; justify-items: center; text-align: center; border: 2px dashed var(--border); border-radius: 10px; padding: 22px; margin: 10px 0; cursor: pointer; position: relative; }
+.ao-soltar.on, .ao-soltar:focus-within { border-color: var(--primary); }
+.ao-soltar input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.ao-previa { max-height: 420px; overflow: auto; }
+.ao-trecho { max-height: 96px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; min-width: 200px; }
+.ao-analise { min-width: 170px; display: grid; gap: 4px; justify-items: start; overflow-wrap: anywhere; }
+.ao-atalho { margin: 0 0 12px; font-size: 13px; } .ao-atalho summary { cursor: pointer; font-weight: 600; } .ao-atalho ol { margin: 8px 0; padding-left: 20px; display: grid; gap: 6px; }

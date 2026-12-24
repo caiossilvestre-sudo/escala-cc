@@ -9,6 +9,9 @@ Dentro do prefixo /ferramentas, já liberado no Nginx (não mexe na configuraç�
   4. O retorno do técnico (IXC) mostra quais visitas foram sem intervenção.
 Toda ação fica no audit_log.
 """
+import base64
+import binascii
+import json
 from collections import Counter
 from datetime import date, datetime, timedelta
 from typing import Literal
@@ -19,9 +22,9 @@ from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from app.core.deps import log_action
-from app.db.models import AuditLog, Colaborador
+from app.db.models import AuditLog, Colaborador, Configuracao
 from app.db.session import get_db
-from app.ferramentas import analise_os as A
+from app.ferramentas import analise_os as A, importar_ixc as I
 from app.ferramentas.models import FtOsAnalise, FtOsContato
 from app.ferramentas.seguranca import exigir
 
@@ -316,6 +319,82 @@ def colar_textos(os_id: str, body: TextosIn, request: Request, db: Session = Dep
     return _um(db, o)
 
 
+# --------------------------------------------------- importar relatórios do IXC
+
+CHAVE_IMPORTACAO = "analise_os_importacao"
+
+
+class ArquivoIn(BaseModel):
+    nome: str = Field(max_length=200)
+    base64: str = Field(max_length=I.MAX_BYTES * 4 // 3 + 100)
+
+
+class ImportarIn(BaseModel):
+    arquivos: list[ArquivoIn] = Field(min_length=1, max_length=6)
+    gravar: bool = False
+
+
+def ultima_importacao(db: Session) -> dict | None:
+    c = db.get(Configuracao, CHAVE_IMPORTACAO)
+    if not c:
+        return None
+    u = json.loads(c.valor)
+    agora = datetime.utcnow() - timedelta(hours=3)
+    dia = (datetime.fromisoformat(u["em"]) - timedelta(hours=3)).date()
+    u["atrasada"] = dia < agora.date() - timedelta(days=1) or (dia < agora.date() and agora.hour >= 17)
+    return u
+
+
+@router.post("/importar")
+def importar(body: ImportarIn, request: Request, db: Session = Depends(get_db), user: Colaborador = Depends(ANALISAR)):
+    """Lê os relatórios do IXC na memória. Com gravar=false só mostra o que faria.
+    O arquivo não é guardado em lugar nenhum, nem o nome dele vai para o log."""
+    if sum(len(a.base64) for a in body.arquivos) > I.MAX_BYTES * 4 // 3 + 600:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Os arquivos passam de 8 MB. Gere com menos dias.")
+    pdfs, listas, arquivos = [], [], []
+    for a in body.arquivos:
+        try:
+            dados = base64.b64decode(a.base64, validate=True)
+            pdf = dados[:1024].lstrip().startswith(b"%PDF")
+            le = I.ler_pdf(dados) if pdf else I.ler_lista(dados)
+        except (binascii.Error, I.ArquivoInvalido) as e:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{a.nome}: {e if isinstance(e, I.ArquivoInvalido) else 'arquivo inválido.'}") from None
+        (pdfs if pdf else listas).append(le)
+        arquivos.append({"nome": a.nome, "tipo": "Textos (PDF)" if pdf else "Diagnósticos (lista)", "os": len(le["os"])})
+    lidas = I.juntar(pdfs + listas)
+    ids = list(lidas)
+    q = db.query(FtOsAnalise).filter(FtOsAnalise.os_id.in_(ids)).order_by(FtOsAnalise.os_id)
+    nossas = {o.os_id: o for o in (q.with_for_update() if body.gravar else q).all()}
+    problemas = [p for le in pdfs + listas for p in le["problemas"] if p["os_id"] is None or p["os_id"] in nossas]
+    entram, iguais, mantidos = [], 0, 0
+    for os_id, o in nossas.items():
+        d = lidas[os_id]
+        outro = next((c for c in d["clientes"] if not I.mesmo_cliente(c, o.cliente)), None)
+        if outro:
+            problemas.insert(0, {"os_id": os_id, "motivo": f"Cliente diferente: a agenda diz {o.cliente}, o IXC diz {outro}. Não entra."})
+            continue
+        r = I.aplicar(o, d)
+        mantidos += bool(r["mantidos"])
+        if r["novos"]:
+            entram.append({"os_id": os_id, "cliente": o.cliente, "novos": r["novos"], "abertura_desc": o.abertura_desc if "abertura_desc" in r["novos"] else None,
+                           "tec_desc": o.tec_desc if "tec_desc" in r["novos"] else None, "tec_diag": o.tec_diag if "tec_diag" in r["novos"] else None})
+        else:
+            iguais += 1
+    if body.gravar:
+        u = json.dumps({"em": datetime.utcnow().isoformat(), "por": user.nome, "os": len(entram)})
+        c = db.get(Configuracao, CHAVE_IMPORTACAO)
+        if c:
+            c.valor = u
+        else:
+            db.add(Configuracao(chave=CHAVE_IMPORTACAO, valor=u))
+        db.commit()
+        log_action(db, request, user, "analise_os_importar", "ft_os_analise", None, {"lidas": len(lidas), "gravadas": len(entram), "problemas": len(problemas)})
+    else:
+        db.rollback()  # prévia: desfaz tudo
+    return {"gravado": body.gravar, "arquivos": arquivos, "lidas": len(lidas), "fora": len(lidas) - len(nossas), "iguais": iguais, "mantidos": mantidos,
+            "total": len(entram), "entram": entram[:200], "problemas": problemas[:200]}
+
+
 # --------------------------------------------------------- retorno e painel
 
 @router.get("/retorno")
@@ -324,7 +403,8 @@ def retorno(dias: int = Query(30, ge=1, le=365), so_sem: bool = False, db: Sessi
              .order_by(FtOsAnalise.baixada_em.desc(), FtOsAnalise.os_id.desc()).all())
     if so_sem:
         lista = [o for o in lista if A.sem_intervencao(o.tec_diag)]
-    return {"total": len(lista), "os": [{**d, "sem_intervencao": A.sem_intervencao(d["tec_diag"])} for d in _dicts(db, lista[:300])]}
+    return {"total": len(lista), "importacao": ultima_importacao(db), "pode_importar": "analise_os.analisar" in user.ft_permissoes,
+            "os": [{**d, "categoria": A.categoria_retorno(d["tec_diag"])} for d in _dicts(db, lista[:300])]}
 
 
 @router.get("/painel")
@@ -369,6 +449,9 @@ def painel(dias: int = Query(7, ge=1, le=365), db: Session = Depends(get_db), us
         "pendentes": sum(o.situacao == "pendente" and not A.encerrada_cop(o.status_cop) for o in fila_),
         "falta_agenda": sum(falta_agenda(o) for o in fila_),
         "baixadas": len(baixadas), "sem_intervencao": len(sem),
+        "importacao": ultima_importacao(db),
+        "retornos": [{"nome": n, "qtd": sum(A.categoria_retorno(o.tec_diag) == k for o in baixadas)} for k, n in
+                     (("com_intervencao", "Com intervenção"), ("sem_intervencao", "Sem intervenção"), ("sem_execucao", "Sem execução"), ("sem_diagnostico", "Sem diagnóstico"))],
         "por_dia": por_dia,
         "resultados": [{"nome": "Resolvida, falta contato", "qtd": sum(contato_pendente(o) for o in feitas)}]
                       + [{"nome": v, "qtd": sum(o.resultado == k and not contato_pendente(o) for o in feitas)} for k, v in RESULTADOS.items()],

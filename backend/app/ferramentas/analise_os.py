@@ -97,6 +97,16 @@ def sem_intervencao(diagnostico: str | None) -> bool:
     return bool(_SEM_INTERVENCAO.search(plano(diagnostico)))
 
 
+def categoria_retorno(diagnostico: str | None) -> str:
+    """sem_intervencao | sem_execucao | sem_diagnostico | com_intervencao"""
+    p = plano(diagnostico)
+    if not p:
+        return "sem_diagnostico"
+    if _SEM_INTERVENCAO.search(p):
+        return "sem_intervencao"
+    return "sem_execucao" if re.search(r"^SEM EXECU|\bAUSENTE\b", p) else "com_intervencao"
+
+
 def interpretar(abas: list[dict]) -> list[dict]:
     """[{regiao, cabecalho, linhas}] -> uma ficha por O.S. (a visita mais recente vale)."""
     fichas: dict[str, dict] = {}

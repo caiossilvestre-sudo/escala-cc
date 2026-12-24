@@ -8,7 +8,7 @@ O suporte valida a O.S. **antes** da visita. Se o cliente normalizou e confirmou
 - **Painel**: visitas evitadas, analisadas, pendentes, aberturas incorretas e visitas sem intervenção (por motivo e por quem abriu).
 - **Fila**: O.S. da agenda, de hoje em diante. Abre só com O.S. de **ST** (nomenclatura em branco também aparece; COP, CGR e O.S. de outros setores ficam em "Todos os tipos"). **Em análise** mostra "Apenas minhas" ou "Toda a equipe". **Mesmo FTTH** junta pendentes, em análise e concluídas da mesma caixa.
 - Respostas e textos são **salvos sozinhos**. Análise começada e não concluída fica na fila mesmo depois do dia da visita.
-- **Retorno do técnico**: motivo, quem abriu, descrição do atendente, análise, descrição do técnico, quem executou e diagnóstico.
+- **Retorno do técnico**: motivo, quem abriu, descrição do atendente, análise do suporte (respostas, observação e contatos), descrição do técnico, quem executou e diagnóstico.
 
 ## Permissão
 Em qualquer tela com o botão **Permissões** (admin): colunas **Análise de O.S. › Consultar** e **Analisar**. Admin já tem tudo. Os demais começam sem acesso.
@@ -48,6 +48,17 @@ python -m app.ferramentas.testar_analise_os            # agenda
 python -m app.ferramentas.testar_analise_os 1234567    # agenda + uma O.S. finalizada no IXC
 ```
 Os nomes de campos do IXC vieram da API padrão e ainda **não foram testados com o IXC da Life**: rode o segundo comando assim que tiver o token e confira se algum campo aparece VAZIO.
+
+## Importar do IXC (Retorno do técnico)
+Uma vez por dia, quem tem **Analisar** baixa e solta na tela:
+1. **PDF Detalhado** (Relatórios suporte › Relatórios O.S. › Ordens de serviço): "Abertura" vira a descrição do atendente e o último "Fechamento" vira o texto do técnico (só se a O.S. estiver finalizada).
+2. **Lista de O.S.** em CSV ou XLSX, com as colunas ID, Status e Diagnóstico.
+
+- **Favorito "Enviar O.S."** (`coletorIxc.js`): clicado na página do IXC, faz os mesmos passos pela tela e entrega os dados na prévia, sem baixar arquivo. Autorizado pelo TI em 24/12/2026 (a API não foi liberada por custo). Se o IXC mudar a tela, ele para com um aviso e a importação por arquivo continua valendo.
+- A prévia não grava nada. Os arquivos são lidos na memória e **descartados**: não ficam no servidor, no banco nem no log.
+- Só entram O.S. que estão na agenda e com o mesmo cliente. Só preenche campo vazio.
+- Diagnóstico que começa com "SEM EXECUÇÃO" ou diz "AUSENTE" é um grupo próprio, separado de "Sem intervenção".
+- O Painel avisa quando ninguém importou no dia (a partir das 17h).
 
 ## Banco e Nginx
 - Tabelas novas `ft_os_analises` e `ft_os_contatos`, criadas sozinhas ao reiniciar. Nenhuma tabela existente muda.

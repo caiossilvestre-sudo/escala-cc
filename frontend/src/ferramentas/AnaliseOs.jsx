@@ -6,6 +6,7 @@ import { dataHora } from "./util";
 import AnaliseOsFicha from "./AnaliseOsFicha";
 import { AnaliseOsPainel, AnaliseOsRetorno } from "./AnaliseOsPainel";
 import { Quem, Situacao, aberta, dataBR, resumoAbertura } from "./analiseOsUtil";
+import { IXC } from "./coletorIxc";
 import Permissoes from "./Permissoes";
 import "./ferramentas.css";
 import "./analiseOs.css";
@@ -59,6 +60,33 @@ export default function AnaliseOs({ acesso }) {
     const t = setInterval(() => { if (!document.hidden) carregar(); }, 120000);
     return () => clearInterval(t);
   }, [carregar]);
+
+  // favorito "Enviar O.S." clicado na página do IXC: só aceita de lá e só abre a prévia
+  const [recebidos, setRecebidos] = useState(null);
+  const podeImportar = !!dados?.pode_analisar;
+  useEffect(() => {
+    if (!podeImportar) return undefined;
+    const ouvir = (e) => {
+      if (e.origin !== IXC || !e.source || !e.data) return;
+      if (e.data.tipo === "ao-ola") e.source.postMessage({ tipo: "ao-pronto" }, IXC);
+      if (e.data.tipo === "ao-arquivos" && Array.isArray(e.data.arquivos)) {
+        const arquivos = e.data.arquivos.slice(0, 6).map((a) => ({ nome: String(a?.nome || "").slice(0, 100), base64: String(a?.base64 || "") }));
+        setPermissoes(false);
+        setAba("retorno");
+        setRecebidos({ arquivos });
+        e.source.postMessage({ tipo: "ao-recebido" }, IXC);
+      }
+    };
+    window.addEventListener("message", ouvir);
+    return () => window.removeEventListener("message", ouvir);
+  }, [podeImportar]);
+
+  // o navegador não deixa um site executar comandos em outro: aqui abre o IXC, e o favorito faz a busca lá
+  const buscarIxc = () => {
+    window.name = "suporte_tecnico"; // para o favorito devolver os dados nesta mesma aba
+    window.open(`${IXC}/adm.php`, "ixc_life");
+    showToast('IXC aberto. Lá, clique no favorito "Enviar O.S.".');
+  };
 
   const lista = dados?.os || [];
   // Mesmo FTTH: caixas com 2 ou mais O.S. de conexão, em qualquer situação. O alerta usa só as abertas.
@@ -133,6 +161,7 @@ export default function AnaliseOs({ acesso }) {
         right={(
           <div style={{ display: "flex", gap: 8 }}>
             {acesso?.tem("ft.admin") && <button type="button" className="btn btn-ghost" onClick={() => setPermissoes(true)}>Permissões</button>}
+            {acesso?.tem("ft.admin") && podeImportar && <button type="button" className="btn btn-ghost" onClick={buscarIxc}>Buscar no IXC</button>}
             <button type="button" className="btn btn-ghost" disabled={lendo} onClick={() => carregar(true)}>{lendo ? "Lendo…" : "Atualizar agenda"}</button>
           </div>
         )}
@@ -151,7 +180,7 @@ export default function AnaliseOs({ acesso }) {
         </div>
 
         {aba === "painel" && <AnaliseOsPainel />}
-        {aba === "retorno" && <AnaliseOsRetorno />}
+        {aba === "retorno" && <AnaliseOsRetorno recebidos={recebidos} aoUsar={() => setRecebidos(null)} showToast={showToast} aoImportar={() => carregar()} />}
         {aba === "fila" && (!dados ? (!erro && <Spinner />) : (
           <div className={`ao-dois${atual ? " aberta" : ""}`}>
             <div className="ao-lista">
