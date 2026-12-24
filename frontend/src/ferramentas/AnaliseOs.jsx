@@ -85,7 +85,8 @@ export default function AnaliseOs({ acesso }) {
   const buscarIxc = () => {
     window.name = "suporte_tecnico"; // para o favorito devolver os dados nesta mesma aba
     window.open(`${IXC}/adm.php`, "ixc_life");
-    showToast('IXC aberto. Lá, clique no favorito "Enviar O.S.".');
+    setAba("retorno"); // ao voltar, a pessoa cai onde a prévia aparece
+    showToast('IXC aberto em outra aba. Lá, clique no favorito "Enviar O.S.".');
   };
 
   const lista = dados?.os || [];
@@ -151,7 +152,7 @@ export default function AnaliseOs({ acesso }) {
   );
 
   const ixc = dados?.ixc;
-  const situacaoIxc = ixc && (!ixc.configurado ? "IXC: descrições coladas à mão" : `IXC às ${ixc.horarios.join(" e ")}${ixc.ultima ? ` · última ${dataHora(ixc.ultima.em)}${ixc.ultima.ok ? "" : " com erro"}` : ""}`);
+  const situacaoIxc = ixc && (!ixc.configurado ? (ixc.importacao ? `IXC importado em ${dataHora(ixc.importacao.em)} por ${ixc.importacao.por}` : "IXC: ainda não importado") : `IXC às ${ixc.horarios.join(" e ")}${ixc.ultima ? ` · última ${dataHora(ixc.ultima.em)}${ixc.ultima.ok ? "" : " com erro"}` : ""}`);
 
   return (
     <>

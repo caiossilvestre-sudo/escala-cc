@@ -3,6 +3,7 @@
 Dois arquivos, baixados à mão por quem tem acesso ao IXC:
   1. PDF "Detalhado" (Relatórios O.S. › Ordens de serviço): textos do atendente e do técnico.
   2. Lista de O.S. exportada (CSV ou XLSX) com ID, Status e Diagnóstico.
+  3. Lista de Atendimentos (CSV ou XLSX) com Cliente, Assunto, Criado em e Usuário: quem abriu.
 
 Os arquivos são lidos SÓ NA MEMÓRIA e descartados ao fim do pedido: nada aqui
 grava arquivo, nem conteúdo em log. Só preenche campo vazio; o que a equipe já
@@ -181,8 +182,36 @@ def _dia(v) -> date | None:
         return None
 
 
+def _ler_atendimentos(nomes: list[str], linhas: list[list]) -> dict:
+    """O relatório de O.S. diz "Usuário Padrão" em quem abriu; o nome real está no atendimento."""
+    c = {k: nomes.index(k) for k in ("ID", "CLIENTE", "ASSUNTO", "CRIADO EM", "USUARIO")}
+    r = []
+    for ln in linhas:
+        v = {k: (ln[i] if i < len(ln) and ln[i] is not None else "") for k, i in c.items()}
+        quem = str(v["USUARIO"]).strip()[:120]
+        if quem and not plano(quem).startswith("USUARIO PADRAO"):
+            r.append({"id": re.sub(r"\.0$", "", str(v["ID"]).strip()), "cliente": plano(v["CLIENTE"]), "assunto": plano(v["ASSUNTO"]), "dia": _dia(v["CRIADO EM"]), "quem": quem})
+    if not r:
+        raise ArquivoInvalido("não encontrei nenhum atendimento com usuário.")
+    return {"os": {}, "atendimentos": r, "problemas": []}
+
+
+def quem_abriu(o, id_atendimento: str | None, por_id: dict, por_cliente: dict) -> str | None:
+    """Pelo ID do atendimento; sem ele, mesmo cliente e mesmo dia de abertura, sem dúvida entre pessoas."""
+    if id_atendimento and id_atendimento in por_id:
+        return por_id[id_atendimento]["quem"]
+    achados = [a for a in por_cliente.get(plano(o.cliente), []) if a["dia"] and a["dia"] == o.data_abertura]
+    iguais = [a for a in achados if a["assunto"] == plano(o.nomenclatura)] or achados
+    nomes = {a["quem"] for a in iguais}
+    return nomes.pop() if len(nomes) == 1 else None
+
+
 def ler_lista(dados: bytes) -> dict:
     linhas = _linhas_planilha(dados)
+    for i, cab in enumerate(linhas[:15]):
+        nomes = [plano(c) for c in cab]
+        if {"ID", "CLIENTE", "ASSUNTO", "CRIADO EM", "USUARIO"} <= set(nomes):
+            return _ler_atendimentos(nomes, linhas[i + 1:])
     for i, cab in enumerate(linhas[:15]):
         nomes = [plano(c) for c in cab]
         if "ID" in nomes and "DIAGNOSTICO" in nomes:
@@ -193,6 +222,7 @@ def ler_lista(dados: bytes) -> dict:
     def col(*opcoes):
         return next((nomes.index(o) for o in opcoes if o in nomes), None)
     c_id, c_diag, c_st, c_col, c_cli, c_fim = col("ID"), col("DIAGNOSTICO"), col("STATUS"), col("COLABORADOR"), col("CLIENTE"), col("FECHAMENTO", "DATA FECHAMENTO", "DATA DE FECHAMENTO", "FINALIZACAO")
+    c_at = col("ID ATENDIMENTO")
     oss, problemas = {}, []
     for ln in linhas[i + 1:]:
         def v(c):
@@ -201,7 +231,7 @@ def ler_lista(dados: bytes) -> dict:
         if not os_id.isdigit():
             continue
         final = c_st is None or plano(v(c_st)).startswith("F")
-        d = {"cliente": v(c_cli) or None, "finalizada": final, "tec_diag": None, "tec_por": None, "baixada_em": None}
+        d = {"cliente": v(c_cli) or None, "finalizada": final, "atendimento": v(c_at) or None, "tec_diag": None, "tec_por": None, "baixada_em": None}
         if final:
             d.update(tec_diag=v(c_diag)[:200] or None, tec_por=v(c_col)[:120] or None, baixada_em=_dia(ln[c_fim]) if c_fim is not None and c_fim < len(ln) else None)
             if not d["tec_diag"]:
@@ -222,7 +252,7 @@ def mesmo_cliente(a: str | None, b: str | None) -> bool:
     return pa[0] == pb[0] or len(set(pa) & set(pb)) >= 2
 
 
-CAMPOS = ("abertura_desc", "tec_desc", "tec_por", "tec_diag")
+CAMPOS = ("abertura_por", "abertura_desc", "tec_desc", "tec_por", "tec_diag")
 
 
 def juntar(leituras: list[dict]) -> dict:
@@ -233,7 +263,7 @@ def juntar(leituras: list[dict]) -> dict:
             alvo = r.setdefault(os_id, {"clientes": []})
             if d.get("cliente"):
                 alvo["clientes"].append(d["cliente"])
-            for k in (*CAMPOS, "baixada_em"):
+            for k in (*CAMPOS, "baixada_em", "atendimento"):
                 if d.get(k) and not alvo.get(k):
                     alvo[k] = d[k]
             alvo["finalizada"] = alvo.get("finalizada") or d["finalizada"]

@@ -193,7 +193,7 @@ def fila(atualizar: bool = False, db: Session = Depends(get_db), user: Colaborad
     return {
         "os": _dicts(db, lista),
         "agenda": {"ok": ag["ok"], "quando": ag["quando"], "erro": ag["erro"]},
-        "ixc": {"configurado": A.ixc_configurado(), "horarios": A.horarios(db), "ultima": A.ultima_ixc(db)},
+        "ixc": {"configurado": A.ixc_configurado(), "horarios": A.horarios(db), "ultima": A.ultima_ixc(db), "importacao": ultima_importacao(db)},
         "eu": user.id, "pode_analisar": "analise_os.analisar" in user.ft_permissoes,
     }
 
@@ -360,15 +360,26 @@ def importar(body: ImportarIn, request: Request, db: Session = Depends(get_db), 
         except (binascii.Error, I.ArquivoInvalido) as e:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{a.nome}: {e if isinstance(e, I.ArquivoInvalido) else 'arquivo inválido.'}") from None
         (pdfs if pdf else listas).append(le)
-        arquivos.append({"nome": a.nome, "tipo": "Textos (PDF)" if pdf else "Diagnósticos (lista)", "os": len(le["os"])})
+        arquivos.append({"nome": a.nome, "tipo": "Textos (PDF)" if pdf else "Quem abriu (atendimentos)" if "atendimentos" in le else "Diagnósticos (lista)", "os": len(le["os"]) or len(le.get("atendimentos", []))})
     lidas = I.juntar(pdfs + listas)
+    atend = [a for le in listas for a in le.get("atendimentos", [])]
+    por_id, por_cliente = {a["id"]: a for a in atend}, {}
+    for a in atend:
+        por_cliente.setdefault(a["cliente"], []).append(a)
     ids = list(lidas)
-    q = db.query(FtOsAnalise).filter(FtOsAnalise.os_id.in_(ids)).order_by(FtOsAnalise.os_id)
+    alvo = FtOsAnalise.os_id.in_(ids)
+    if atend:  # também as da agenda que ainda não têm quem abriu
+        alvo = or_(alvo, and_(FtOsAnalise.abertura_por.is_(None), FtOsAnalise.data_visita >= A.hoje() - timedelta(days=7)))
+    q = db.query(FtOsAnalise).filter(alvo).order_by(FtOsAnalise.os_id)
     nossas = {o.os_id: o for o in (q.with_for_update() if body.gravar else q).all()}
     problemas = [p for le in pdfs + listas for p in le["problemas"] if p["os_id"] is None or p["os_id"] in nossas]
     entram, iguais, mantidos = [], 0, 0
     for os_id, o in nossas.items():
-        d = lidas[os_id]
+        d = lidas.get(os_id) or {"clientes": [], "finalizada": False}
+        quem = I.quem_abriu(o, d.get("atendimento"), por_id, por_cliente) if atend else None
+        if os_id not in lidas and not quem:
+            continue
+        d["abertura_por"] = quem
         outro = next((c for c in d["clientes"] if not I.mesmo_cliente(c, o.cliente)), None)
         if outro:
             problemas.insert(0, {"os_id": os_id, "motivo": f"Cliente diferente: a agenda diz {o.cliente}, o IXC diz {outro}. Não entra."})
@@ -376,7 +387,7 @@ def importar(body: ImportarIn, request: Request, db: Session = Depends(get_db), 
         r = I.aplicar(o, d)
         mantidos += bool(r["mantidos"])
         if r["novos"]:
-            entram.append({"os_id": os_id, "cliente": o.cliente, "novos": r["novos"], "abertura_desc": o.abertura_desc if "abertura_desc" in r["novos"] else None,
+            entram.append({"os_id": os_id, "cliente": o.cliente, "novos": r["novos"], "abertura_por": o.abertura_por if "abertura_por" in r["novos"] else None, "abertura_desc": o.abertura_desc if "abertura_desc" in r["novos"] else None,
                            "tec_desc": o.tec_desc if "tec_desc" in r["novos"] else None, "tec_diag": o.tec_diag if "tec_diag" in r["novos"] else None})
         else:
             iguais += 1
@@ -391,7 +402,7 @@ def importar(body: ImportarIn, request: Request, db: Session = Depends(get_db), 
         log_action(db, request, user, "analise_os_importar", "ft_os_analise", None, {"lidas": len(lidas), "gravadas": len(entram), "problemas": len(problemas)})
     else:
         db.rollback()  # prévia: desfaz tudo
-    return {"gravado": body.gravar, "arquivos": arquivos, "lidas": len(lidas), "fora": len(lidas) - len(nossas), "iguais": iguais, "mantidos": mantidos,
+    return {"gravado": body.gravar, "arquivos": arquivos, "lidas": len(lidas), "fora": sum(i not in nossas for i in lidas), "iguais": iguais, "mantidos": mantidos,
             "total": len(entram), "entram": entram[:200], "problemas": problemas[:200]}
 
 

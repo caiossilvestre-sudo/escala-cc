@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import { ErrorBox } from "../components/UI";
 import { atalhoIxc } from "./coletorIxc";
 
-const NOME = { abertura_desc: "Descrição do atendente", tec_desc: "Texto do técnico", tec_por: "Quem executou", tec_diag: "Diagnóstico", baixada_em: "Data da baixa" };
+const NOME = { abertura_por: "Quem abriu", abertura_desc: "Descrição do atendente", tec_desc: "Texto do técnico", tec_por: "Quem executou", tec_diag: "Diagnóstico", baixada_em: "Data da baixa" };
 const ler = (f) => new Promise((ok, falha) => {
   const r = new FileReader();
   r.onload = () => ok({ nome: f.name, base64: String(r.result).split(",")[1] || "" });
@@ -24,12 +24,14 @@ export default function AnaliseOsImportar({ recebidos, showToast, onFechar, onGr
     setErro("");
     try {
       const r = await api.post("/ferramentas/analise-os/importar", { arquivos: lista, gravar });
-      if (gravar) { showToast(`${r.total} O.S. atualizadas. Os arquivos foram descartados.`); onGravou(); return; }
+      if (gravar) { showToast(r.total ? `${r.total} O.S. atualizadas. Os arquivos foram descartados.` : "Conferência registrada. Nada novo para gravar."); onGravou(); return; }
       setPrevia(r);
     } catch (e) { setErro(e.message); if (!gravar) { setPrevia(null); setArquivos([]); } }
     setIndo(false);
   };
   useEffect(() => { if (recebidos) { setArquivos(recebidos.arquivos); enviar(recebidos.arquivos, false); } }, [recebidos]); // eslint-disable-line react-hooks/exhaustive-deps
+  // o React não aceita link javascript:, por isso o endereço entra direto no elemento
+  const favorito = useCallback((el) => { if (el) el.setAttribute("href", atalhoIxc()); }, []);
   const copiar = async () => {
     try { await navigator.clipboard.writeText(atalhoIxc()); showToast("Atalho copiado."); } catch (_) { showToast("O navegador não deixou copiar."); }
   };
@@ -57,12 +59,11 @@ export default function AnaliseOsImportar({ recebidos, showToast, onFechar, onGr
       </label>
       <details className="ao-atalho"><summary>Buscar no IXC com um clique, sem baixar arquivo</summary>
         <ol>
-          <li><button type="button" className="btn btn-ghost btn-sm" onClick={copiar}>Copiar atalho</button></li>
-          <li>Mostre a barra de favoritos (Ctrl+Shift+B), clique nela com o botão direito e escolha adicionar página ou favorito.</li>
-          <li>No nome, coloque "Enviar O.S."; no endereço (URL), cole o atalho e salve.</li>
+          <li>Uma vez só: mostre a barra de favoritos (Ctrl+Shift+B) e <b>arraste este botão para ela</b>: <a ref={favorito} className="btn btn-primary btn-sm" draggable onClick={(e) => { e.preventDefault(); showToast("Não clique: arraste para a barra de favoritos."); }}>Enviar O.S.</a></li>
+          <li>Se não der para arrastar, <button type="button" className="ft-link" onClick={copiar}>copie o atalho</button> e cole no endereço de um favorito novo.</li>
           <li>No dia a dia: clique em <b>Buscar no IXC</b>, no alto desta tela, e lá no favorito "Enviar O.S.". A prévia abre aqui, e só grava quando você confirmar.</li>
         </ol>
-        <p className="pp-dica">Usa o filtro salvo "Retorno técnico" ou, se não existir, "OS Finalizadas". Traz os relatórios de ontem e hoje.</p>
+        <p className="pp-dica">Usa o filtro salvo "Retorno técnico" ou, se não existir, "OS Finalizadas". Traz os relatórios de ontem e hoje e quem abriu cada O.S. Se este atalho mudar numa atualização, apague o favorito antigo e arraste de novo.</p>
       </details>
       <ErrorBox error={erro} />
       {previa && (
@@ -75,14 +76,14 @@ export default function AnaliseOsImportar({ recebidos, showToast, onFechar, onGr
           {previa.problemas.length > 0 && <div className="warn-box" style={{ display: "block" }}><b>Para conferir</b>{previa.problemas.slice(0, 30).map((p, i) => <div key={i}>{p.os_id && <span className="mono">{p.os_id} </span>}{p.motivo}</div>)}{previa.problemas.length > 30 && <div>e mais {previa.problemas.length - 30}.</div>}</div>}
           {previa.entram.length > 0 && (
             <div className="ft-tabela-wrap ao-previa"><table className="tbl" style={{ minWidth: 900 }}>
-              <thead><tr><th>O.S.</th><th>O que entra</th><th>Descrição do atendente</th><th>Texto do técnico</th><th>Diagnóstico</th></tr></thead>
+              <thead><tr><th>O.S.</th><th>O que entra</th><th>Quem abriu</th><th>Descrição do atendente</th><th>Texto do técnico</th><th>Diagnóstico</th></tr></thead>
               <tbody>{previa.entram.map((o) => (
                 <tr key={o.os_id} className="ao-topo"><td><span className="mono">{o.os_id}</span><div className="pp-dica">{o.cliente}</div></td><td>{o.novos.map((k) => NOME[k]).join(", ")}</td>
-                  <td><div className="ao-trecho">{o.abertura_desc || "—"}</div></td><td><div className="ao-trecho">{o.tec_desc || "—"}</div></td><td>{o.tec_diag || "—"}</td></tr>))}</tbody>
+                  <td>{o.abertura_por || "—"}</td><td><div className="ao-trecho">{o.abertura_desc || "—"}</div></td><td><div className="ao-trecho">{o.tec_desc || "—"}</div></td><td>{o.tec_diag || "—"}</td></tr>))}</tbody>
             </table></div>
           )}
           <div className="ao-acoes" style={{ marginTop: 12 }}>
-            <button type="button" className="btn btn-primary" disabled={indo || !previa.total} onClick={() => enviar(arquivos, true)}>{previa.total ? `Gravar ${previa.total} O.S.` : "Nada novo para gravar"}</button>
+            <button type="button" className="btn btn-primary" disabled={indo} onClick={() => enviar(arquivos, true)}>{previa.total ? `Gravar ${previa.total} O.S.` : "Nada novo: registrar que foi conferido"}</button>
             <button type="button" className="btn btn-ghost" disabled={indo} onClick={() => { setArquivos([]); setPrevia(null); }}>Descartar</button>
           </div>
         </>
