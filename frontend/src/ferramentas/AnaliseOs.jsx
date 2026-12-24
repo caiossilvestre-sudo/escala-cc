@@ -147,7 +147,7 @@ export default function AnaliseOs({ acesso }) {
         {o.reagendar && <span className="pill rejeitada">Reagendar com o COP</span>}
         {abertas.has(o.ftth_chave) && aberta(o) && o.conexao && <span className="pill rejeitada">{abertas.get(o.ftth_chave).length} no mesmo FTTH</span>}
         {o.falta_agenda && <span className="pill pendente">Falta marcar na agenda</span>}
-        {o.status_cop && <span className="pill ft-desc">{o.status_cop}</span>}
+        {o.status_cop && <span className="pill ft-desc" title={o.planilha_atrasada ? "Baixada no IXC; a planilha ainda não foi atualizada" : undefined}>{o.status_cop}</span>}
       </span>
     </button>
   );

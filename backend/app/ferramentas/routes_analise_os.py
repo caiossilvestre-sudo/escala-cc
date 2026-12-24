@@ -102,12 +102,13 @@ def evitada(o) -> bool:
 
 def falta_agenda(o) -> bool:
     """Resolvida sem visita, mas a agenda ainda não diz "Normalizada": o técnico pode ir à toa."""
-    return o.resultado == "sem_visita" and o.data_visita >= A.hoje() and not A.encerrada_cop(o.status_cop)
+    return o.resultado == "sem_visita" and o.data_visita >= A.hoje() and not A.encerrada(o)
 
 
 def reagendar(o, contatos) -> bool:
     """A O.S. já saiu da agenda e, no contato de depois, o cliente precisa do técnico."""
     return (o.situacao == "concluida" and o.resultado in ("manter_visita", "manter_insatisfeito") and A.encerrada_cop(o.status_cop)
+            and not A.baixada_ixc(o) and not A.plano(o.status_cop).startswith("EXECUTADA")  # o técnico já foi
             and any(c.resultado in ("com_problema", "insatisfeito") and o.concluida_em and c.criado_em >= o.concluida_em for c in contatos))
 
 
@@ -136,8 +137,13 @@ CAMPOS = ("os_id", "regiao", "cliente", "ftth", "ftth_chave", "nomenclatura", "d
 
 def _dict(o: FtOsAnalise, nomes: dict, contatos: list) -> dict:
     d = {c: getattr(o, c) for c in CAMPOS}
+    # a planilha pode demorar: baixada no IXC vale como encerrada (a planilha não é alterada)
+    baixada = A.baixada_ixc(o)
+    d["planilha_atrasada"] = bool(baixada) and not A.encerrada_cop(o.status_cop)
+    if d["planilha_atrasada"]:
+        d["status_planilha"], d["status_cop"] = o.status_cop, baixada
     d.update(analista=nomes.get(o.analista_id), conexao=A.e_conexao(o.nomenclatura), st=A.e_suporte(o.nomenclatura),
-             encerrada_cop=A.encerrada_cop(o.status_cop),
+             encerrada_cop=A.encerrada(o),
              precisa_contato=precisa_contato(o), liberados=liberados(o),
              falta_agenda=falta_agenda(o), contato_pendente=contato_pendente(o), reagendar=reagendar(o, contatos),
              contatos=[{"por": nomes.get(c.colaborador_id), "resultado": c.resultado, "observacao": c.observacao, "em": c.criado_em} for c in contatos])
@@ -207,7 +213,7 @@ def _turno(periodo: str | None) -> str:
 def concluir_massiva(body: MassivaIn, request: Request, db: Session = Depends(get_db), user: Colaborador = Depends(ANALISAR)):
     """Conclui como massiva todas as O.S. de conexão ainda abertas da mesma caixa."""
     alvo = [o for o in _da_fila(db, A.atualizar_agenda(db)["ids"])
-            if o.ftth_chave == body.ftth_chave and A.e_conexao(o.nomenclatura) and o.situacao != "concluida" and not A.encerrada_cop(o.status_cop)]
+            if o.ftth_chave == body.ftth_chave and A.e_conexao(o.nomenclatura) and o.situacao != "concluida" and not A.encerrada(o)]
     if not alvo:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nenhuma O.S. aberta neste FTTH.")
     outros = [o for o in alvo if o.situacao == "em_analise" and o.analista_id != user.id]
@@ -487,7 +493,7 @@ def painel(dias: int = Query(7, ge=1, le=365), db: Session = Depends(get_db), us
         "por_contato": contar(ligacoes, lambda c: nomes.get(c.colaborador_id)),
         "insatisfeitos": [insatisfeito(o) for o in sorted(feitas, key=lambda o: o.concluida_em, reverse=True) if o.resultado == "manter_insatisfeito"],
         "incorretas": sum(o.preenchimento == "nao" for o in feitas),
-        "pendentes": sum(o.situacao == "pendente" and not A.encerrada_cop(o.status_cop) for o in fila_),
+        "pendentes": sum(o.situacao == "pendente" and not A.encerrada(o) for o in fila_),
         "falta_agenda": sum(falta_agenda(o) for o in fila_),
         "baixadas": len(baixadas), "sem_intervencao": len(sem),
         "importacao": ultima_importacao(db),

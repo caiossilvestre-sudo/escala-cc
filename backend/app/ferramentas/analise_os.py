@@ -107,6 +107,17 @@ def categoria_retorno(diagnostico: str | None) -> str:
     return "sem_execucao" if re.search(r"^SEM EXECU|\bAUSENTE\b", p) else "com_intervencao"
 
 
+def baixada_ixc(o) -> str | None:
+    """Com texto do técnico e diagnóstico, a O.S. já foi baixada no IXC, mesmo que a planilha demore."""
+    if not (o.tec_desc and o.tec_diag):
+        return None
+    return "Baixada sem execução" if categoria_retorno(o.tec_diag) == "sem_execucao" else "Executada"
+
+
+def encerrada(o) -> bool:
+    return encerrada_cop(o.status_cop) or bool(baixada_ixc(o))
+
+
 def interpretar(abas: list[dict]) -> list[dict]:
     """[{regiao, cabecalho, linhas}] -> uma ficha por O.S. (a visita mais recente vale)."""
     fichas: dict[str, dict] = {}

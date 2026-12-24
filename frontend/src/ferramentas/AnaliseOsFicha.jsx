@@ -116,7 +116,7 @@ export default function AnaliseOsFicha({ o, eu, pode, manual, horarios, vizinhas
       <section className="ao-sec">
         <h3>1. Dados da agenda <span className="pill ft-desc">Planilha</span></h3>
         <Dados itens={[["Nomenclatura da O.S.", o.nomenclatura], ["Cidade e FTTH", o.ftth], ["Data da abertura", o.data_abertura && dataBR(o.data_abertura)], ["Data da visita", dataBR(o.data_visita)],
-          ["Período", o.periodo], ["Técnico", o.tecnico_agenda], ["Reincidência em 30 dias", o.reincidencia], ["Acompanhamento COP", o.status_cop], ["Observação", o.observacao_agenda]]} />
+          ["Período", o.periodo], ["Técnico", o.tecnico_agenda], ["Reincidência em 30 dias", o.reincidencia], ["Acompanhamento COP", o.planilha_atrasada ? `${o.status_cop} no IXC (a planilha ainda diz: ${o.status_planilha || "em branco"})` : o.status_cop], ["Observação", o.observacao_agenda]]} />
       </section>
 
       <section className="ao-sec">
