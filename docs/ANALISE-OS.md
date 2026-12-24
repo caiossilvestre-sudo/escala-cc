@@ -56,7 +56,7 @@ Uma vez por dia, quem tem **Analisar** baixa e solta na tela:
 
 3. (Opcional) **Lista de Atendimentos** com ID, Cliente, Assunto, Criado em e Usuário: preenche **quem abriu**, pelo ID do atendimento ou, sem ele, por cliente e dia de abertura (em dúvida entre duas pessoas, fica em branco).
 
-- **Favorito "Enviar O.S."** (`coletorIxc.js`): clicado na página do IXC, faz os mesmos passos pela tela e entrega os dados na prévia, sem baixar arquivo. Se a aba do sistema não foi quem abriu o IXC, mostra o botão "Abrir a prévia" no fim. Autorizado pelo TI em 24/12/2026 (a API não foi liberada por custo). Se o IXC mudar a tela, ele para com um aviso e a importação por arquivo continua valendo.
+- **Favorito "Enviar O.S."** (`coletorIxc.js`): clicado na página do IXC, faz os mesmos passos pela tela e entrega os dados na prévia, sem baixar arquivo. Se a aba do sistema não foi quem abriu o IXC, mostra o botão "Abrir a prévia" no fim. Antes de buscar, consulta `/importar/falta` e lê só o que falta desde a última importação (com 2 h de folga). Autorizado pelo TI em 24/12/2026 (a API não foi liberada por custo). Se o IXC mudar a tela, ele para com um aviso e a importação por arquivo continua valendo.
 - A prévia não grava nada. Os arquivos são lidos na memória e **descartados**: não ficam no servidor, no banco nem no log.
 - Só entram O.S. que estão na agenda e com o mesmo cliente. Só preenche campo vazio.
 - Diagnóstico que começa com "SEM EXECUÇÃO" ou diz "AUSENTE" é um grupo próprio, separado de "Sem intervenção".

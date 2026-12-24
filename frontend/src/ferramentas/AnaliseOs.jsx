@@ -69,6 +69,7 @@ export default function AnaliseOs({ acesso }) {
     const ouvir = (e) => {
       if (e.origin !== IXC || !e.source || !e.data) return;
       if (e.data.tipo === "ao-ola") e.source.postMessage({ tipo: "ao-pronto" }, IXC);
+      if (e.data.tipo === "ao-falta") { const quem = e.source; api.get(`${B}/importar/falta`).then((plano) => quem.postMessage({ tipo: "ao-plano", plano }, IXC)).catch(() => {}); }
       if (e.data.tipo === "ao-arquivos" && Array.isArray(e.data.arquivos)) {
         const arquivos = e.data.arquivos.slice(0, 6).map((a) => ({ nome: String(a?.nome || "").slice(0, 100), base64: String(a?.base64 || "") }));
         setPermissoes(false);

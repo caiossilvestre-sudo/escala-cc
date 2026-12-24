@@ -3,6 +3,7 @@ export const IXC = "https://ixc.life.net.br";
 /**
  * Roda DENTRO da página do IXC, quando a pessoa clica no favorito. Faz o que ela faria à mão:
  * lê a lista de O.S. do filtro salvo, os atendimentos de suporte (quem abriu) e gera o relatório Detalhado de ontem e hoje.
+ * Antes de buscar, pergunta ao sistema o que falta (O.S. incompletas e última importação) e lê só isso.
  * Entrega na aba do sistema que abriu o IXC; sem ela, mostra um botão para abrir a prévia no fim
  * (abrir antes jogaria o IXC para segundo plano, e a lista dele não carrega escondida).
  * Não lê telefone, login nem senha, não altera nada no IXC e não grava aqui: abre a prévia.
@@ -11,6 +12,7 @@ export const IXC = "https://ixc.life.net.br";
 function coletor(destino) {
   if (window.__coletorOs) return;
   window.__coletorOs = true;
+  const FILTRO_ATENDIMENTOS = "ID Atendimentos"; // se tiver data, limita a busca de quem abriu
   const FILTROS = ["Retorno técnico", "OS Finalizadas"];
   const espera = (ms) => new Promise((r) => { setTimeout(r, ms); });
   const ate = async (f, seg, erro) => { for (let i = 0; i < seg * 4; i += 1) { const v = f(); if (v) return v; await espera(250); } throw new Error(erro); };
@@ -39,7 +41,7 @@ function coletor(destino) {
   };
 
   /** Quem abriu: atendimentos com assunto "ST - ", do mais novo até anteontem. Se falhar, segue sem isso. */
-  const atendimentos = async () => {
+  const atendimentos = async (desde) => {
     diz("vendo quem abriu as O.S…");
     const link = [...document.querySelectorAll("a")].find((x) => x.textContent.trim() === "Atendimentos");
     if (!link) return null;
@@ -47,20 +49,27 @@ function coletor(destino) {
     const g = await ate(() => [...document.querySelectorAll(".ixc-grids")].find((x) => x.querySelector('td[abbr="su_ticket.id"]') && posicao(x)), 40, "os atendimentos não abriram.");
     await espera(500);
     const antes = posicao(g).total;
-    g.querySelector(".selectedColumn").click();
-    await espera(400);
-    (await ate(() => [...g.querySelectorAll(".columnsDropdownList li")].find((l) => l.textContent.trim() === "Assunto"), 5, "sem a busca por assunto.")).click();
-    await espera(400);
-    const campo = g.querySelector(".gridActionsSearchInput");
-    campo.focus();
-    campo.value = "ST - ";
-    campo.dispatchEvent(new Event("input", { bubbles: true }));
-    ["keydown", "keypress", "keyup"].forEach((t) => campo.dispatchEvent(new KeyboardEvent(t, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true })));
-    await espera(600);
-    await ate(() => posicao(g) && posicao(g).total < antes, 60, "a busca de atendimentos não respondeu.");
+    // filtro salvo com data: menos trabalho para o IXC. Sem ele (ou sem data), busca por assunto
+    const abrir = g.querySelector(".savedFiltersListTriggerIcon");
+    if (abrir) { abrir.click(); await espera(900); }
+    const salvo = [...g.querySelectorAll("li.gridFiltersDropdownListItem"), ...document.querySelectorAll("li.gridFiltersDropdownListItem")].find((li) => li.textContent.trim() === FILTRO_ATENDIMENTOS);
+    if (salvo) { salvo.click(); await espera(1200); await ate(() => posicao(g), 60, "o filtro de atendimentos não respondeu."); }
+    if (!salvo || posicao(g).total > 5000) {
+      g.querySelector(".selectedColumn").click();
+      await espera(400);
+      (await ate(() => [...g.querySelectorAll(".columnsDropdownList li")].find((l) => l.textContent.trim() === "Assunto"), 5, "sem a busca por assunto.")).click();
+      await espera(400);
+      const campo = g.querySelector(".gridActionsSearchInput");
+      campo.focus();
+      campo.value = "ST - ";
+      campo.dispatchEvent(new Event("input", { bubbles: true }));
+      ["keydown", "keypress", "keyup"].forEach((t) => campo.dispatchEvent(new KeyboardEvent(t, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true })));
+      await espera(600);
+      await ate(() => posicao(g) && posicao(g).total < antes, 60, "a busca de atendimentos não respondeu.");
+    }
     await espera(500);
-    const limite = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - 2);
     const dia = (t) => { const m = /^(\d\d)\/(\d\d)\/(\d{4})/.exec(t); return m ? new Date(+m[3], m[2] - 1, +m[1]) : hoje; };
+    const limite = desde ? dia(desde) : new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - 2);
     const todos = new Map();
     for (let p = 0; p < 40; p += 1) {
       const ls = linhasDe(g, ["su_ticket.id", "cliente.razao", "su_oss_assunto.assunto", "su_ticket.data_criacao", "usuarios.nome"]);
@@ -71,7 +80,9 @@ function coletor(destino) {
     return todos.size ? csv("ixc-atendimentos.csv", ["ID", "Cliente", "Assunto", "Criado em", "Usuário"], [...todos.values()]) : null;
   };
 
-  const lista = async () => {
+  const lista = async (faltam) => {
+    const querem = new Set(faltam || []);
+    const menor = Math.min(...[...querem].map(Number));
     diz("abrindo a lista de O.S…");
     const achar = () => [...document.querySelectorAll(".ixc-grids")].find((x) => x.querySelector('td[abbr="su_oss_chamado.id"]') && x.querySelector(".pPageStat"));
     if (!achar()) menu(0);
@@ -94,8 +105,12 @@ function coletor(destino) {
       linhas().forEach((l) => todas.set(l[0], l));
       const { total } = pos();
       diz(`lendo diagnósticos: ${Math.min(todas.size, total)} de ${total}`);
+      // a lista vem da O.S. mais nova para a mais antiga: para quando já passou de todas as que faltam
+      const ids = linhas().map((l) => +l[0]);
+      if (querem.size && (Math.min(...ids) < menor || [...querem].every((x) => todas.has(x)))) break;
       if (todas.size >= total || !(await proxima(g))) break;
     }
+    if (querem.size) [...todas.keys()].forEach((k) => { if (!querem.has(k)) todas.delete(k); });
     if (!todas.size) return null;
     return csv("ixc-diagnosticos.csv", ["ID", "Status", "Cliente", "Colaborador", "Diagnóstico", "Fechamento", "ID Atendimento"], [...todas.values()]);
   };
@@ -134,6 +149,14 @@ function coletor(destino) {
     b.onclick = () => ok(window.open(`${destino}/#ft-analise-os`, "suporte_tecnico"));
     faixa.appendChild(b);
   });
+  /** O que o sistema ainda não tem. Sem resposta (IXC aberto por fora), busca ontem e hoje. */
+  const pedirPlano = async (janela) => {
+    let plano = null;
+    const ouvir = (e) => { if (e.origin === destino && e.data && e.data.tipo === "ao-plano") plano = e.data.plano; };
+    window.addEventListener("message", ouvir);
+    try { for (let i = 0; i < 8 && !plano; i += 1) { janela.postMessage({ tipo: "ao-falta" }, destino); await espera(1000); } } finally { window.removeEventListener("message", ouvir); }
+    return plano;
+  };
   const entregar = async (janela, arqs, segundos) => {
     const arquivos = await Promise.all(arqs.map(async (a) => ({ nome: a.nome, base64: await b64(a.blob) })));
     let estado = "";
@@ -151,14 +174,17 @@ function coletor(destino) {
 
   (async () => {
     try {
-      const i = `${br(ontem)} 00:00:00`, f = `${br(hoje)} 23:59:59`;
-      let abriu = null;
-      const osLista = await lista();
-      try { abriu = await atendimentos(); } catch (_) { /* sem quem abriu; o resto continua */ }
-      const arqs = [osLista, abriu, await relatorio("ixc-finalizadas.pdf", "as finalizadas de ontem e hoje", { status: "F", data_ini_fechamento: i, data_fin_fechamento: f }),
-        await relatorio("ixc-abertas.pdf", "as abertas de ontem e hoje", { data_ini_abertura: i, data_fin_abertura: f })].filter(Boolean);
-      if (!arqs.length) throw new Error("não encontrei nenhuma O.S. no período.");
       const origem = window.opener && !window.opener.closed ? window.opener : null;
+      diz("vendo o que falta…");
+      const i = `${br(ontem)} 00:00:00`, f = `${br(hoje)} 23:59:59`;
+      const plano = (origem && await pedirPlano(origem)) || { retorno_desde: i, abertura_desde: i, quem_desde: null, quem: true, diagnostico: null };
+      let abriu = null;
+      const osLista = plano.diagnostico && !plano.diagnostico.length ? null : await lista(plano.diagnostico);
+      try { if (plano.quem) abriu = await atendimentos(plano.quem_desde); } catch (_) { /* sem quem abriu; o resto continua */ }
+      const arqs = [osLista, abriu,
+        plano.retorno_desde && await relatorio("ixc-finalizadas.pdf", `as finalizadas desde ${plano.retorno_desde.slice(0, 16)}`, { status: "F", data_ini_fechamento: plano.retorno_desde, data_fin_fechamento: f }),
+        plano.abertura_desde && await relatorio("ixc-abertas.pdf", `as abertas desde ${plano.abertura_desde.slice(0, 10)}`, { data_ini_abertura: plano.abertura_desde, data_fin_abertura: f })].filter(Boolean);
+      if (!arqs.length) throw new Error("não há nada novo para buscar.");
       let foi = origem ? await entregar(origem, arqs, 6) : false;
       if (!foi) { const nova = await botao("Abrir a prévia"); foi = nova ? await entregar(nova, arqs, 180) : false; }
       if (foi) diz("pronto! Volte para a aba do Suporte Técnico e confira a prévia."); else { baixar(arqs); diz("não consegui falar com a outra aba. Baixei os arquivos: arraste em Importar do IXC."); }

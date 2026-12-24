@@ -345,6 +345,36 @@ def ultima_importacao(db: Session) -> dict | None:
     return u
 
 
+@router.get("/importar/falta")
+def falta_importar(db: Session = Depends(get_db), user: Colaborador = Depends(ANALISAR)):
+    """O que ainda falta buscar no IXC, para o atalho não reler o que já veio. Datas no horário de São Paulo."""
+    A.atualizar_agenda(db)
+    agora, hoje = datetime.utcnow() - timedelta(hours=3), A.hoje()
+    zero = datetime.min.time()
+    u = ultima_importacao(db)
+    # 2 h de folga: o que mudou no IXC enquanto a última busca rodava
+    base = datetime.fromisoformat(u["em"]) - timedelta(hours=5) if u else datetime.combine(hoje - timedelta(days=1), zero)
+    base = max(base, datetime.combine(hoje - timedelta(days=10), zero))
+    # campo que o IXC nunca preenche não pode puxar a busca para trás para sempre
+    piso = min(datetime.combine(hoje - timedelta(days=3), zero), base)
+    oss = db.query(FtOsAnalise).filter(FtOsAnalise.data_visita >= hoje - timedelta(days=10)).all()
+
+    def desde(lista):
+        dias = [datetime.combine(o.data_abertura, zero) if o.data_abertura else base for o in lista]
+        return max(min(dias), piso) if dias else None
+
+    sem_retorno = [o for o in oss if not o.tec_desc and not o.tec_diag]
+    # executada para o COP e ainda sem retorno: pode ter sido baixada antes da última busca
+    atrasadas = [datetime.combine(o.data_visita, zero) for o in sem_retorno if A.plano(o.status_cop).startswith("EXECUTADA")]
+    retorno = max(min([base, *atrasadas]), piso) if sem_retorno else None
+    sem_quem = [o for o in oss if not o.abertura_por]
+
+    def br(d):
+        return d.strftime("%d/%m/%Y %H:%M:%S") if d else None
+    return {"agora": br(agora), "retorno_desde": br(retorno), "abertura_desde": br(desde([o for o in oss if not o.abertura_desc])),
+            "quem": bool(sem_quem), "quem_desde": br(desde(sem_quem)), "diagnostico": [o.os_id for o in oss if not o.tec_diag and o.data_visita >= piso.date() and (o.data_visita <= hoje or A.encerrada_cop(o.status_cop))]}
+
+
 @router.post("/importar")
 def importar(body: ImportarIn, request: Request, db: Session = Depends(get_db), user: Colaborador = Depends(ANALISAR)):
     """Lê os relatórios do IXC na memória. Com gravar=false só mostra o que faria.
