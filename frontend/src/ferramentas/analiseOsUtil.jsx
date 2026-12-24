@@ -1,9 +1,25 @@
-export const RESULTADO = { sem_visita: "Resolvida sem visita", manter_visita: "Manter visita", massiva: "Rede / massiva" };
-const COR = { sem_visita: "aprovada", manter_visita: "rejeitada", massiva: "plantao" };
+export const RESULTADO = { sem_visita: "Resolvida sem visita", manter_visita: "Manter visita", manter_insatisfeito: "Manter visita: cliente insatisfeito", massiva: "Rede / massiva" };
+const COR = { sem_visita: "aprovada", manter_visita: "rejeitada", manter_insatisfeito: "pendente", massiva: "plantao" };
+
+export const CONTATO = { normal: "Está normal", insatisfeito: "Normal, mas insatisfeito", com_problema: "Ainda com problema", sem_contato: "Não atendeu" };
+
+/** Quem falou com o cliente por último (tentativa sem resposta não conta como contato). */
+export const quemContatou = (o) => o.contatos.filter((c) => c.resultado !== "sem_contato").at(-1)?.por;
+
+/** "Análise: Fulano · Contato: Ciclano" */
+export function Quem({ o }) {
+  const tentativas = o.contatos.filter((c) => c.resultado === "sem_contato").length;
+  const contato = quemContatou(o) || (o.contato_pendente ? "pendente" : "");
+  return <span className="ao-quemfez">Análise: <b>{o.analista}</b>{contato && <> · Contato: <b>{contato}</b></>}{o.contato_pendente && tentativas > 0 && ` (${tentativas} ${tentativas > 1 ? "tentativas" : "tentativa"})`}</span>;
+}
+
+/** Ainda depende de alguém: não concluída aqui nem encerrada pelo COP. */
+export const aberta = (o) => o.situacao !== "concluida" && !o.encerrada_cop;
 
 export const dataBR = (iso) => (iso ? iso.slice(0, 10).split("-").reverse().join("/") : "—");
 
 export function Situacao({ o }) {
+  if (o.contato_pendente) return <span className="pill pendente">Resolvida, falta contato</span>;
   if (o.situacao === "concluida") return <span className={`pill ${COR[o.resultado]}`}>{RESULTADO[o.resultado]}</span>;
   if (o.situacao === "em_analise") return <span className="pill plantao">Em análise: {o.analista}</span>;
   return o.encerrada_cop ? <span className="pill ft-desc">Não analisada</span> : <span className="pill pendente">Pendente</span>;

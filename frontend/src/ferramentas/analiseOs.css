@@ -1,0 +1,17 @@
+/* Análise de O.S.: complementos do ferramentas.css */
+.ao-ficha .ao-voltar { display: none; }
+.ao-dia { margin: 16px 0 8px; font-size: 13px; font-weight: 600; }
+.ao-dia:first-child { margin-top: 0; }
+.ao-dia span { font-weight: 400; color: var(--text-muted); }
+.ao-quem { margin: 0 0 12px; }
+.ao-naosalvo { color: var(--danger); font-weight: 600; }
+.ao-insat { max-height: 260px; overflow-y: auto; font-size: 12.5px; overflow-wrap: anywhere; }
+.ao-insat > div { border-top: 1px solid var(--border); padding: 8px 0; }
+.ao-insat > div:first-child { border-top: 0; padding-top: 0; }
+@media (max-width: 1100px) { .ao-ficha .ao-voltar { display: inline-flex; } }
+.ao-quemfez { font-size: 12.5px; color: var(--text-muted); }
+.ao-quemfez b { color: var(--text); font-weight: 600; }
+.ao-contato { border: 1px solid var(--primary); border-radius: 10px; padding: 14px; margin: 12px 0; }
+.ao-contato h4 { margin: 0 0 4px; font-size: 14px; }
+.ao-historico { margin: 12px 0; font-size: 12.5px; display: grid; gap: 6px; overflow-wrap: anywhere; }
+.ao-contato .field { margin: 10px 0; }

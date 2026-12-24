@@ -6,7 +6,8 @@ O suporte valida a O.S. **antes** da visita. Se o cliente normalizou e confirmou
 
 ## Telas
 - **Painel**: visitas evitadas, analisadas, pendentes, aberturas incorretas e visitas sem intervenção (por motivo e por quem abriu).
-- **Fila**: O.S. da agenda, de hoje em diante. Filtros por situação, agenda e **Mesmo FTTH**.
+- **Fila**: O.S. da agenda, de hoje em diante. Abre só com O.S. de **ST** (nomenclatura em branco também aparece; COP, CGR e O.S. de outros setores ficam em "Todos os tipos"). **Em análise** mostra "Apenas minhas" ou "Toda a equipe". **Mesmo FTTH** junta pendentes, em análise e concluídas da mesma caixa.
+- Respostas e textos são **salvos sozinhos**. Análise começada e não concluída fica na fila mesmo depois do dia da visita.
 - **Retorno do técnico**: motivo, quem abriu, descrição do atendente, análise, descrição do técnico, quem executou e diagnóstico.
 
 ## Permissão
@@ -16,13 +17,17 @@ Em qualquer tela com o botão **Permissões** (admin): colunas **Análise de O.S
 | Resultado | Quando libera |
 |---|---|
 | Resolvida sem visita | as três perguntas respondidas e o contato = "Testou, está normal" |
+| Resolvida, falta contato | cliente normalizou, sem dúvida de massiva, e o contato = "Ligar depois (horário)" |
+| Manter visita: cliente insatisfeito | contato = "Testou, está normal", com o motivo na Observação. A O.S. **continua na agenda** e aparece no Painel |
 | Manter visita | cliente não normalizou, ou contato = "Ainda com problema" / "Sem contato" |
 | Rede / massiva | há massiva no local = Sim |
 
 - O contato só é pedido se o cliente normalizou ou se houver dúvida (normalizou ou massiva).
+- **Falta contato** (madrugada): a O.S. validada fica nesse filtro até alguém ligar, mesmo depois da data da visita. Quem liga registra o resultado no próprio nome; a análise continua no nome de quem fez. "Não atendeu" anota a tentativa e mantém pendente. Só conta como visita evitada depois do contato.
+- Se no contato o cliente ainda tiver problema (ou quiser a visita) e a O.S. já tiver saído da agenda, aparece "Reagendar com o COP" por até 7 dias.
 - "Resolvida sem visita" **não altera a planilha**. Enquanto ela não disser "Normalizada", o sistema avisa que falta marcar.
 - "Sem intervenção" = diagnóstico do técnico com NORMALIZ…, SEM INTERVEN… ou IMPRODUTIV… (`_SEM_INTERVENCAO` em `analise_os.py`).
-- Assumir, concluir, reabrir, massiva e textos colados ficam no `audit_log`.
+- Assumir, concluir, contato, reabrir, massiva e textos colados ficam no `audit_log`.
 
 ## Ligações (`backend/.env`)
 | Variável | Para quê |
@@ -45,5 +50,5 @@ python -m app.ferramentas.testar_analise_os 1234567    # agenda + uma O.S. final
 Os nomes de campos do IXC vieram da API padrão e ainda **não foram testados com o IXC da Life**: rode o segundo comando assim que tiver o token e confira se algum campo aparece VAZIO.
 
 ## Banco e Nginx
-- Tabela nova `ft_os_analises`, criada sozinha ao reiniciar. Nenhuma tabela existente muda.
+- Tabelas novas `ft_os_analises` e `ft_os_contatos`, criadas sozinhas ao reiniciar. Nenhuma tabela existente muda.
 - As rotas ficam em `/ferramentas/analise-os`, dentro do bloco `/ferramentas` que já existe no Nginx.

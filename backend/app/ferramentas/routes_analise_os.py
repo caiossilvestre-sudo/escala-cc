@@ -4,7 +4,9 @@ Dentro do prefixo /ferramentas, já liberado no Nginx (não mexe na configuraç�
 
   1. A Fila é a agenda da assistência técnica (planilha), lida na hora.
   2. O analista (usuário logado) assume a O.S., responde as perguntas e conclui.
-  3. O retorno do técnico (IXC) mostra quais visitas foram sem intervenção.
+  3. Sem horário para ligar (madrugada)? Conclui com contato pendente; quem ligar
+     depois registra o contato em seu nome, sem tirar o nome de quem analisou.
+  4. O retorno do técnico (IXC) mostra quais visitas foram sem intervenção.
 Toda ação fica no audit_log.
 """
 from collections import Counter
@@ -13,18 +15,19 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from app.core.deps import log_action
-from app.db.models import Colaborador
+from app.db.models import AuditLog, Colaborador
 from app.db.session import get_db
 from app.ferramentas import analise_os as A
-from app.ferramentas.models import FtOsAnalise
+from app.ferramentas.models import FtOsAnalise, FtOsContato
 from app.ferramentas.seguranca import exigir
 
 VER, ANALISAR = exigir("analise_os.ver"), exigir("analise_os.analisar")
-RESULTADOS = {"sem_visita": "Resolvida sem visita", "manter_visita": "Manter visita", "massiva": "Rede / massiva"}
+RESULTADOS = {"sem_visita": "Resolvida sem visita", "manter_visita": "Manter visita",
+              "manter_insatisfeito": "Manter visita: cliente insatisfeito", "massiva": "Rede / massiva"}
 
 router = APIRouter(prefix="/analise-os", tags=["ferramentas · análise de O.S."])
 
@@ -33,12 +36,17 @@ class RespostasIn(BaseModel):
     preenchimento: Literal["sim", "nao"] | None = None
     normalizou: Literal["sim", "nao", "duvida"] | None = None
     massiva: Literal["sim", "nao", "duvida"] | None = None
-    contato: Literal["normal", "com_problema", "sem_contato"] | None = None
+    contato: Literal["normal", "com_problema", "sem_contato", "pendente"] | None = None
     observacao: str | None = Field(default=None, max_length=2000)
 
 
 class ConcluirIn(BaseModel):
-    resultado: Literal["sem_visita", "manter_visita", "massiva"]
+    resultado: Literal["sem_visita", "manter_visita", "manter_insatisfeito", "massiva"]
+
+
+class ContatoIn(BaseModel):
+    resultado: Literal["normal", "insatisfeito", "com_problema", "sem_contato"]
+    observacao: str | None = Field(default=None, max_length=2000)
 
 
 class AssumirIn(BaseModel):
@@ -60,13 +68,44 @@ class TextosIn(BaseModel):
 
 # ------------------------------------------------------------------ helpers
 
-def _nomes(db: Session, oss) -> dict:
-    ids = {o.analista_id for o in oss if o.analista_id}
+def _contatos(db: Session, oss) -> dict:
+    """{os_id: [contatos, do mais antigo ao mais novo]}"""
+    r = {}
+    ids = [o.os_id for o in oss if o.situacao != "pendente"]
+    if ids:
+        for c in db.query(FtOsContato).filter(FtOsContato.os_id.in_(ids)).order_by(FtOsContato.criado_em).all():
+            r.setdefault(c.os_id, []).append(c)
+    return r
+
+
+def _nomes(db: Session, oss, contatos: dict) -> dict:
+    ids = {o.analista_id for o in oss if o.analista_id} | {c.colaborador_id for cs in contatos.values() for c in cs}
     return {c.id: c.nome for c in db.query(Colaborador).filter(Colaborador.id.in_(ids)).all()} if ids else {}
 
 
 def precisa_contato(o) -> bool:
     return o.normalizou in ("sim", "duvida") or o.massiva == "duvida"
+
+
+def contato_pendente(o) -> bool:
+    """Validada e resolvida sem visita, mas ninguém falou com o cliente ainda."""
+    return o.situacao == "concluida" and o.resultado == "sem_visita" and o.contato == "pendente"
+
+
+def evitada(o) -> bool:
+    """Só conta como visita evitada depois que o cliente confirma."""
+    return o.resultado == "sem_visita" and o.contato != "pendente"
+
+
+def falta_agenda(o) -> bool:
+    """Resolvida sem visita, mas a agenda ainda não diz "Normalizada": o técnico pode ir à toa."""
+    return o.resultado == "sem_visita" and o.data_visita >= A.hoje() and not A.encerrada_cop(o.status_cop)
+
+
+def reagendar(o, contatos) -> bool:
+    """A O.S. já saiu da agenda e, no contato de depois, o cliente precisa do técnico."""
+    return (o.situacao == "concluida" and o.resultado in ("manter_visita", "manter_insatisfeito") and A.encerrada_cop(o.status_cop)
+            and any(c.resultado in ("com_problema", "insatisfeito") and o.concluida_em and c.criado_em >= o.concluida_em for c in contatos))
 
 
 def liberados(o) -> list[str]:
@@ -75,8 +114,11 @@ def liberados(o) -> list[str]:
         return []
     ok = []
     if o.contato == "normal":
-        ok.append("sem_visita")
-    if not precisa_contato(o) or o.contato in ("com_problema", "sem_contato"):
+        # tudo normal no teste; se mesmo assim o cliente quer o técnico, a visita fica
+        ok += ["sem_visita", "manter_insatisfeito"]
+    if o.contato == "pendente" and o.normalizou == "sim" and o.massiva != "duvida":
+        ok.append("sem_visita")  # validada; o contato fica para depois. Em dúvida, não cancela
+    if not precisa_contato(o) or o.contato in ("com_problema", "sem_contato", "pendente"):
         ok.append("manter_visita")
     if o.massiva == "sim":
         ok.append("massiva")
@@ -89,13 +131,20 @@ CAMPOS = ("os_id", "regiao", "cliente", "ftth", "ftth_chave", "nomenclatura", "d
           "massiva", "contato", "observacao", "resultado", "concluida_em")
 
 
-def _dict(o: FtOsAnalise, nomes: dict) -> dict:
+def _dict(o: FtOsAnalise, nomes: dict, contatos: list) -> dict:
     d = {c: getattr(o, c) for c in CAMPOS}
-    d.update(analista=nomes.get(o.analista_id), conexao=A.e_conexao(o.nomenclatura), encerrada_cop=A.encerrada_cop(o.status_cop),
+    d.update(analista=nomes.get(o.analista_id), conexao=A.e_conexao(o.nomenclatura), st=A.e_suporte(o.nomenclatura),
+             encerrada_cop=A.encerrada_cop(o.status_cop),
              precisa_contato=precisa_contato(o), liberados=liberados(o),
-             # resolvida sem visita, mas a agenda ainda não diz "Normalizada": o técnico pode ir à toa
-             falta_agenda=o.resultado == "sem_visita" and not A.encerrada_cop(o.status_cop))
+             falta_agenda=falta_agenda(o), contato_pendente=contato_pendente(o), reagendar=reagendar(o, contatos),
+             contatos=[{"por": nomes.get(c.colaborador_id), "resultado": c.resultado, "observacao": c.observacao, "em": c.criado_em} for c in contatos])
     return d
+
+
+def _dicts(db: Session, oss) -> list[dict]:
+    cs = _contatos(db, oss)
+    nomes = _nomes(db, oss, cs)
+    return [_dict(o, nomes, cs.get(o.os_id, [])) for o in oss]
 
 
 def _os(db: Session, os_id: str) -> FtOsAnalise:
@@ -113,15 +162,23 @@ def _minha(o: FtOsAnalise, user):
 
 
 def _um(db, o):
-    return _dict(o, _nomes(db, [o]))
+    return _dicts(db, [o])[0]
 
 
 # --------------------------------------------------------------------- fila
 
 def _da_fila(db: Session, ids) -> list[FtOsAnalise]:
-    """O que está na agenda de hoje em diante. Saiu da planilha: some, a não ser
-    que alguém já tenha mexido (para não perder a análise de vista)."""
-    lista = db.query(FtOsAnalise).filter(FtOsAnalise.data_visita >= A.hoje()).all()
+    """O que está na agenda de hoje em diante, sem limite de data. Saiu da planilha:
+    some, a não ser que alguém já tenha mexido. Análise começada e não concluída
+    continua na fila mesmo depois do dia da visita, para ninguém perder o trabalho.
+    Contato pendente fica até alguém falar com o cliente; reagendamento, por 7 dias."""
+    lista = db.query(FtOsAnalise).filter(or_(
+        FtOsAnalise.data_visita >= A.hoje(), FtOsAnalise.situacao == "em_analise",
+        and_(FtOsAnalise.situacao == "concluida", FtOsAnalise.resultado == "sem_visita", FtOsAnalise.contato == "pendente"))).all()
+    antigas = db.query(FtOsAnalise).filter(FtOsAnalise.data_visita < A.hoje(), FtOsAnalise.data_visita >= A.hoje() - timedelta(days=7),
+                                           FtOsAnalise.situacao == "concluida", FtOsAnalise.resultado.in_(("manter_visita", "manter_insatisfeito"))).all()
+    cs = _contatos(db, antigas)
+    lista += [o for o in antigas if reagendar(o, cs.get(o.os_id, []))]
     return [o for o in lista if ids is None or o.os_id in ids or o.situacao != "pendente"]
 
 
@@ -130,9 +187,8 @@ def fila(atualizar: bool = False, db: Session = Depends(get_db), user: Colaborad
     ag = A.atualizar_agenda(db, forcar=atualizar)
     lista = _da_fila(db, ag["ids"])
     lista.sort(key=lambda o: (o.data_visita, {"M": 0, "T": 1, "N": 2}.get(_turno(o.periodo), 3), o.regiao, o.os_id))
-    nomes = _nomes(db, lista)
     return {
-        "os": [_dict(o, nomes) for o in lista],
+        "os": _dicts(db, lista),
         "agenda": {"ok": ag["ok"], "quando": ag["quando"], "erro": ag["erro"]},
         "ixc": {"configurado": A.ixc_configurado(), "horarios": A.horarios(db), "ultima": A.ultima_ixc(db)},
         "eu": user.id, "pode_analisar": "analise_os.analisar" in user.ft_permissoes,
@@ -180,10 +236,16 @@ def assumir(os_id: str, body: AssumirIn, request: Request, db: Session = Depends
 def responder(os_id: str, body: RespostasIn, db: Session = Depends(get_db), user: Colaborador = Depends(ANALISAR)):
     o = _os(db, os_id)
     _minha(o, user)
+    antes = o.contato
     for k, v in body.model_dump(exclude_unset=True).items():
         setattr(o, k, (v or "").strip() or None if k == "observacao" else v)
     if not precisa_contato(o):
         o.contato = None
+    if o.contato != antes:
+        # guarda quem falou com o cliente; mudar a resposta na mesma análise corrige, não soma
+        db.query(FtOsContato).filter(FtOsContato.os_id == os_id, FtOsContato.criado_em >= o.assumida_em).delete(synchronize_session=False)
+        if o.contato and o.contato != "pendente":
+            db.add(FtOsContato(os_id=os_id, colaborador_id=user.id, resultado=o.contato))
     db.commit()
     return _um(db, o)
 
@@ -194,10 +256,33 @@ def concluir(os_id: str, body: ConcluirIn, request: Request, db: Session = Depen
     _minha(o, user)
     if body.resultado not in liberados(o):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f'As respostas não permitem concluir como "{RESULTADOS[body.resultado]}".')
+    if body.resultado == "manter_insatisfeito" and not o.observacao:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Conte na Observação por que o cliente está insatisfeito.")
     o.situacao, o.resultado, o.concluida_em = "concluida", body.resultado, datetime.utcnow()
     db.commit()
     log_action(db, request, user, "analise_os_concluir", "ft_os_analise", os_id,
                {k: getattr(o, k) for k in ("resultado", "preenchimento", "normalizou", "massiva", "contato")})
+    return _um(db, o)
+
+
+@router.post("/{os_id}/contato")
+def registrar_contato(os_id: str, body: ContatoIn, request: Request, db: Session = Depends(get_db), user: Colaborador = Depends(ANALISAR)):
+    """Contato feito depois da análise. Não troca o analista: fica quem analisou e quem ligou."""
+    o = _os(db, os_id)
+    if not contato_pendente(o):
+        raise HTTPException(status.HTTP_409_CONFLICT, "O contato desta O.S. já foi registrado. Atualize a fila.")
+    obs = (body.observacao or "").strip() or None
+    if body.resultado == "insatisfeito" and not obs:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Conte na observação por que o cliente está insatisfeito.")
+    db.add(FtOsContato(os_id=os_id, colaborador_id=user.id, resultado=body.resultado, observacao=obs))
+    if body.resultado in ("normal", "insatisfeito"):
+        o.contato = "normal"
+    elif body.resultado == "com_problema":
+        o.contato = "com_problema"  # sem contato: continua pendente, com a tentativa anotada
+    if body.resultado in ("insatisfeito", "com_problema"):
+        o.resultado = "manter_insatisfeito" if body.resultado == "insatisfeito" else "manter_visita"
+    db.commit()
+    log_action(db, request, user, "analise_os_contato", "ft_os_analise", os_id, {"contato": body.resultado, "analista": o.analista_id})
     return _um(db, o)
 
 
@@ -223,7 +308,11 @@ def colar_textos(os_id: str, body: TextosIn, request: Request, db: Session = Dep
     if any(k.startswith("tec_") for k in novos):
         o.baixada_em = (o.baixada_em or A.hoje()) if (o.tec_desc or o.tec_diag) else None
     db.commit()
-    log_action(db, request, user, "analise_os_textos", "ft_os_analise", os_id, {"campos": sorted(novos)})
+    # a tela salva sozinha enquanto a pessoa digita: um registro a cada 10 min basta
+    recente = (db.query(AuditLog.id).filter(AuditLog.acao == "analise_os_textos", AuditLog.entidade_id == os_id, AuditLog.colaborador_id == user.id,
+                                            AuditLog.created_at > datetime.utcnow() - timedelta(minutes=10)).first())
+    if not recente:
+        log_action(db, request, user, "analise_os_textos", "ft_os_analise", os_id, {"campos": sorted(novos)})
     return _um(db, o)
 
 
@@ -235,8 +324,7 @@ def retorno(dias: int = Query(30, ge=1, le=365), so_sem: bool = False, db: Sessi
              .order_by(FtOsAnalise.baixada_em.desc(), FtOsAnalise.os_id.desc()).all())
     if so_sem:
         lista = [o for o in lista if A.sem_intervencao(o.tec_diag)]
-    nomes = _nomes(db, lista[:300])
-    return {"total": len(lista), "os": [{**_dict(o, nomes), "sem_intervencao": A.sem_intervencao(o.tec_diag)} for o in lista[:300]]}
+    return {"total": len(lista), "os": [{**d, "sem_intervencao": A.sem_intervencao(d["tec_diag"])} for d in _dicts(db, lista[:300])]}
 
 
 @router.get("/painel")
@@ -248,7 +336,14 @@ def painel(dias: int = Query(7, ge=1, le=365), db: Session = Depends(get_db), us
     baixadas = db.query(FtOsAnalise).filter(FtOsAnalise.baixada_em >= ini, or_(FtOsAnalise.tec_desc.isnot(None), FtOsAnalise.tec_diag.isnot(None))).all()
     sem = [o for o in baixadas if A.sem_intervencao(o.tec_diag)]
     fila_ = _da_fila(db, A.atualizar_agenda(db)["ids"])
-    nomes = _nomes(db, feitas)
+    ligacoes = db.query(FtOsContato).filter(FtOsContato.criado_em >= corte).all()
+    cs, cs_fila = _contatos(db, feitas), _contatos(db, fila_)
+    nomes = _nomes(db, feitas, {**cs, "": ligacoes})
+
+    def insatisfeito(o):
+        c = next((c for c in reversed(cs.get(o.os_id, [])) if c.resultado == "insatisfeito"), None)
+        return {"os_id": o.os_id, "cliente": o.cliente, "nomenclatura": o.nomenclatura, "observacao": c.observacao if c else o.observacao,
+                "analista": nomes.get(o.analista_id), "contato_por": nomes.get(c.colaborador_id) if c else None, "dia": dia(o)}
 
     def dia(o) -> date:
         return (o.concluida_em - timedelta(hours=3)).date()
@@ -261,17 +356,22 @@ def painel(dias: int = Query(7, ge=1, le=365), db: Session = Depends(get_db), us
         i = (dia(o) - ini).days
         if 0 <= i < len(por_dia):
             por_dia[i]["total"] += 1
-            por_dia[i]["evitadas"] += o.resultado == "sem_visita"
+            por_dia[i]["evitadas"] += evitada(o)
     return {
         "dias": dias,
-        "evitadas": sum(o.resultado == "sem_visita" for o in feitas),
+        "evitadas": sum(evitada(o) for o in feitas),
         "analisadas": len(feitas),
+        "contato_pendente": sum(contato_pendente(o) for o in fila_),
+        "reagendar": sum(reagendar(o, cs_fila.get(o.os_id, [])) for o in fila_),
+        "por_contato": contar(ligacoes, lambda c: nomes.get(c.colaborador_id)),
+        "insatisfeitos": [insatisfeito(o) for o in sorted(feitas, key=lambda o: o.concluida_em, reverse=True) if o.resultado == "manter_insatisfeito"],
         "incorretas": sum(o.preenchimento == "nao" for o in feitas),
         "pendentes": sum(o.situacao == "pendente" and not A.encerrada_cop(o.status_cop) for o in fila_),
-        "falta_agenda": sum(o.resultado == "sem_visita" and not A.encerrada_cop(o.status_cop) for o in fila_),
+        "falta_agenda": sum(falta_agenda(o) for o in fila_),
         "baixadas": len(baixadas), "sem_intervencao": len(sem),
         "por_dia": por_dia,
-        "resultados": [{"nome": v, "qtd": sum(o.resultado == k for o in feitas)} for k, v in RESULTADOS.items()],
+        "resultados": [{"nome": "Resolvida, falta contato", "qtd": sum(contato_pendente(o) for o in feitas)}]
+                      + [{"nome": v, "qtd": sum(o.resultado == k and not contato_pendente(o) for o in feitas)} for k, v in RESULTADOS.items()],
         "sem_por_motivo": contar(sem, lambda o: o.abertura_motivo or o.nomenclatura),
         "sem_por_quem_abriu": contar(sem, lambda o: o.abertura_por),
         "por_analista": contar(feitas, lambda o: nomes.get(o.analista_id)),

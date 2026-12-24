@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { Spinner, ErrorBox } from "../components/UI";
-import { Situacao, dataBR, resumoAbertura } from "./analiseOsUtil";
+import { Quem, Situacao, dataBR, resumoAbertura } from "./analiseOsUtil";
 
 const PERIODOS = [[1, "Hoje"], [7, "7 dias"], [30, "30 dias"], [90, "90 dias"]];
 
@@ -44,10 +44,12 @@ export function AnaliseOsPainel() {
       {!d ? (!erro && <Spinner />) : (
         <>
           {d.falta_agenda > 0 && <div className="warn-box">{d.falta_agenda} O.S. resolvida(s) sem visita ainda não está(ão) como "Normalizada" na agenda. Avise o COP.</div>}
+          {d.reagendar > 0 && <div className="warn-box">{d.reagendar} O.S. já saiu/saíram da agenda, mas o cliente precisa do técnico. Peça ao COP para reagendar.</div>}
           <div className="pp-stats">
             <Numero n={d.evitadas} rotulo="visitas evitadas" cor="var(--primary-ink)" />
             <Numero n={d.analisadas} rotulo="O.S. analisadas" />
             <Numero n={d.pendentes} rotulo="pendentes agora" cor={d.pendentes ? "var(--pendente)" : undefined} />
+            <Numero n={d.contato_pendente} rotulo="faltam contato com o cliente" cor={d.contato_pendente ? "var(--pendente)" : undefined} />
             <Numero n={d.incorretas} rotulo="aberturas incorretas" />
             <Numero n={d.baixadas ? `${d.sem_intervencao} de ${d.baixadas}` : "—"} rotulo="visitas sem intervenção" cor={d.sem_intervencao ? "var(--danger)" : undefined} />
           </div>
@@ -61,7 +63,12 @@ export function AnaliseOsPainel() {
             <div className="card"><div className="section-title">Resultado das análises</div><Barras itens={d.resultados} vazio="Nenhuma análise no período." /></div>
             <div className="card"><div className="section-title">Visitas sem intervenção, por motivo</div><Barras itens={d.sem_por_motivo} vazio="Nenhuma no período." /></div>
             <div className="card"><div className="section-title">Visitas sem intervenção, por quem abriu</div><Barras itens={d.sem_por_quem_abriu} vazio="Nenhuma no período." /></div>
+            <div className="card"><div className="section-title">Visita mantida: cliente insatisfeito ({d.insatisfeitos.length})</div>
+              {!d.insatisfeitos.length ? <div className="empty">Nenhum no período.</div> : <div className="ao-insat">{d.insatisfeitos.map((i) => (
+                <div key={i.os_id}><span className="mono">{i.os_id}</span> <b>{i.cliente}</b><div>{i.observacao}</div><div className="pp-dica">{i.nomenclatura} · Análise: {i.analista}{i.contato_por && ` · Contato: ${i.contato_por}`} · {dataBR(i.dia)}</div></div>))}</div>}
+            </div>
             <div className="card"><div className="section-title">Análises por pessoa</div><Barras itens={d.por_analista} vazio="Nenhuma análise no período." /></div>
+            <div className="card"><div className="section-title">Contatos com o cliente, por pessoa</div><Barras itens={d.por_contato} vazio="Nenhum contato no período." /></div>
           </div>
         </>
       )}
@@ -106,7 +113,7 @@ export function AnaliseOsRetorno() {
                     <td>{o.abertura_motivo || o.nomenclatura}</td>
                     <td>{o.abertura_por || "—"}</td>
                     <td className="ao-desc"><TextoLongo curto={resumoAbertura(o.abertura_desc)} inteiro={o.abertura_desc} /></td>
-                    <td>{o.situacao === "pendente" ? <span className="pp-dica">Não analisada</span> : <Situacao o={o} />}{o.preenchimento === "nao" && <div><span className="pill pendente" style={{ marginTop: 4 }}>Abertura incorreta</span></div>}</td>
+                    <td>{o.situacao === "pendente" ? <span className="pp-dica">Não analisada</span> : <><Situacao o={o} />{o.situacao === "concluida" && <div className="pp-dica"><Quem o={o} /></div>}</>}{o.preenchimento === "nao" && <div><span className="pill pendente" style={{ marginTop: 4 }}>Abertura incorreta</span></div>}</td>
                     <td className="ao-desc"><TextoLongo curto={(o.tec_desc || "").trim()} inteiro={o.tec_desc} /></td>
                     <td>{o.tec_por || "—"}</td>
                     <td>{o.tec_diag || "—"}</td>

@@ -5,14 +5,29 @@ import { useToast, useConfirm } from "../lib/hooks";
 import { dataHora } from "./util";
 import AnaliseOsFicha from "./AnaliseOsFicha";
 import { AnaliseOsPainel, AnaliseOsRetorno } from "./AnaliseOsPainel";
-import { Situacao, dataBR, resumoAbertura } from "./analiseOsUtil";
+import { Quem, Situacao, aberta, dataBR, resumoAbertura } from "./analiseOsUtil";
 import Permissoes from "./Permissoes";
 import "./ferramentas.css";
+import "./analiseOs.css";
 
 const B = "/ferramentas/analise-os";
 const ABAS = [["painel", "Painel"], ["fila", "Fila"], ["retorno", "Retorno do técnico"]];
-const FILTROS = [["pendente", "Pendentes"], ["em_analise", "Em análise"], ["concluida", "Concluídas"], ["", "Todas"]];
-const aberta = (o) => o.situacao !== "concluida" && !o.encerrada_cop;
+const FILTROS = [["pendente", "Pendentes"], ["em_analise", "Em análise"], ["contato", "Falta contato"], ["concluida", "Concluídas"], ["", "Todas"]];
+const QUEM = "ao:quem"; // lembra "Apenas minhas" ou "Toda a equipe" neste navegador
+const lerQuem = () => { try { return localStorage.getItem(QUEM) || "minhas"; } catch (_) { return "minhas"; } };
+const agrupar = (itens) => {
+  const m = new Map();
+  itens.filter((o) => o.conexao && o.ftth_chave).forEach((o) => m.set(o.ftth_chave, [...(m.get(o.ftth_chave) || []), o]));
+  return new Map([...m].filter(([, v]) => v.length > 1));
+};
+const DIAS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+const isoLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const nomeDia = (iso) => {
+  const hoje = new Date(), amanha = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + 1);
+  const [a, m, d] = iso.split("-").map(Number);
+  const nome = iso < isoLocal(hoje) ? "Atrasada" : iso === isoLocal(hoje) ? "Hoje" : iso === isoLocal(amanha) ? "Amanhã" : DIAS[new Date(a, m - 1, d).getDay()];
+  return `${nome[0].toUpperCase()}${nome.slice(1)}, ${dataBR(iso).slice(0, 5)}`;
+};
 
 /** Ferramentas › Setor › Análise de O.S. (antes da visita do técnico). */
 export default function AnaliseOs({ acesso }) {
@@ -26,6 +41,10 @@ export default function AnaliseOs({ acesso }) {
   const [sit, setSit] = useState("pendente");
   const [mesmo, setMesmo] = useState(false);
   const [regiao, setRegiao] = useState("");
+  const [tipo, setTipo] = useState("st"); // só ST | todos
+  const [dia, setDia] = useState("");
+  const [quem, setQuemEstado] = useState(lerQuem);
+  const setQuem = (q) => { setQuemEstado(q); try { localStorage.setItem(QUEM, q); } catch (_) { /* sem armazenamento */ } };
   const [busca, setBusca] = useState("");
   const [sel, setSel] = useState(null);
 
@@ -42,18 +61,20 @@ export default function AnaliseOs({ acesso }) {
   }, [carregar]);
 
   const lista = dados?.os || [];
-  // Caixas com 2 ou mais O.S. de conexão ainda abertas
-  const caixas = useMemo(() => {
-    const m = new Map();
-    lista.filter((o) => o.conexao && o.ftth_chave && aberta(o)).forEach((o) => m.set(o.ftth_chave, [...(m.get(o.ftth_chave) || []), o]));
-    return new Map([...m].filter(([, v]) => v.length > 1));
-  }, [lista]);
-  const noFiltro = (o, s) => (s === "" ? true : s === "pendente" ? o.situacao === "pendente" && !o.encerrada_cop : o.situacao === s);
-  const visiveis = useMemo(() => {
+  // Mesmo FTTH: caixas com 2 ou mais O.S. de conexão, em qualquer situação. O alerta usa só as abertas.
+  const caixas = useMemo(() => agrupar(lista), [lista]);
+  const abertas = useMemo(() => agrupar(lista.filter(aberta)), [lista]);
+  const noFiltro = (o, s) => (s === "" ? true : s === "pendente" ? o.situacao === "pendente" && !o.encerrada_cop : s === "contato" ? o.contato_pendente : o.situacao === s);
+  // tudo menos a situação: é sobre isto que os botões contam
+  const base = useMemo(() => {
     const q = busca.trim().toLowerCase();
-    return lista.filter((o) => noFiltro(o, sit) && (!regiao || o.regiao === regiao) && (!mesmo || caixas.has(o.ftth_chave))
+    return lista.filter((o) => (!tipo || o.st) && (!regiao || o.regiao === regiao) && (!dia || o.data_visita === dia) && (!mesmo || caixas.has(o.ftth_chave) && o.conexao)
       && (!q || `${o.os_id} ${o.cliente} ${o.ftth} ${o.nomenclatura}`.toLowerCase().includes(q)));
-  }, [lista, sit, regiao, mesmo, caixas, busca]);
+  }, [lista, tipo, regiao, dia, mesmo, caixas, busca]);
+  const eu = dados?.eu;
+  const soMinhas = sit === "em_analise" && dados?.pode_analisar && quem === "minhas";
+  const visiveis = base.filter((o) => noFiltro(o, sit) && (!soMinhas || o.analista_id === eu));
+  const porDia = [...new Set(visiveis.map((o) => o.data_visita))].map((d) => [d, visiveis.filter((o) => o.data_visita === d)]);
   const atual = lista.find((o) => o.os_id === sel) || null;
 
   const trocar = (nova) => setDados((d) => ({ ...d, os: d.os.map((o) => (o.os_id === nova.os_id ? nova : o)) }));
@@ -65,6 +86,14 @@ export default function AnaliseOs({ acesso }) {
       if (msg) showToast(msg);
       return r;
     } catch (e) { showToast(e.message); carregar(); return null; }
+  };
+  /** Salvamento automático: não mostra aviso; quem chamou decide se tenta de novo. */
+  const guardar = async (metodo, caminho, corpo) => {
+    try { trocar(await api[metodo](`${B}/${caminho}`, corpo)); return { ok: true }; }
+    catch (e) {
+      const queda = e instanceof TypeError; // sem conexão com o servidor
+      return { ok: false, repetir: queda, motivo: queda ? "sem conexão, tentando de novo. Não feche a página." : e.message };
+    }
   };
   const massiva = async (chave, itens) => {
     if (!(await confirm(`Concluir ${itens.length} O.S. do ${chave} como Rede / massiva? Confirme antes que a massiva existe.`, { danger: false, confirmLabel: "Concluir todas" }))) return;
@@ -82,9 +111,11 @@ export default function AnaliseOs({ acesso }) {
       <span className="ao-l ao-m"><span>{o.ftth || "FTTH em branco"}</span><span>{o.periodo}</span></span>
       {o.observacao_agenda && <span className="ao-obs">{o.observacao_agenda}</span>}
       {(o.abertura_por || o.abertura_desc) && <span className="ao-atendente">{o.abertura_por && <b>{o.abertura_por}{o.abertura_desc && ": "}</b>}{resumoAbertura(o.abertura_desc)}</span>}
+      {o.situacao === "concluida" && <Quem o={o} />}
       <span className="ao-tags">
         <Situacao o={o} />
-        {caixas.has(o.ftth_chave) && aberta(o) && o.conexao && <span className="pill rejeitada">{caixas.get(o.ftth_chave).length} no mesmo FTTH</span>}
+        {o.reagendar && <span className="pill rejeitada">Reagendar com o COP</span>}
+        {abertas.has(o.ftth_chave) && aberta(o) && o.conexao && <span className="pill rejeitada">{abertas.get(o.ftth_chave).length} no mesmo FTTH</span>}
         {o.falta_agenda && <span className="pill pendente">Falta marcar na agenda</span>}
         {o.status_cop && <span className="pill ft-desc">{o.status_cop}</span>}
       </span>
@@ -113,7 +144,7 @@ export default function AnaliseOs({ acesso }) {
           <div className="ft-seg" role="tablist" aria-label="Seções">
             {ABAS.map(([id, nome]) => (
               <button key={id} type="button" role="tab" aria-selected={aba === id} className={aba === id ? "on" : ""} onClick={() => setAba(id)}>
-                {nome}{id === "fila" && <> <span className="qtd">{lista.filter((o) => noFiltro(o, "pendente")).length}</span></>}
+                {nome}{id === "fila" && <> <span className="qtd">{lista.filter((o) => o.st && noFiltro(o, "pendente")).length}</span></>}
               </button>
             ))}
           </div>
@@ -130,20 +161,37 @@ export default function AnaliseOs({ acesso }) {
                   <option value="">Todas as agendas</option>
                   {[...new Set(lista.map((o) => o.regiao))].sort().map((r) => <option key={r}>{r}</option>)}
                 </select>
+                <select value={dia} onChange={(e) => setDia(e.target.value)} aria-label="Data da visita">
+                  <option value="">Todas as datas</option>
+                  {[...new Set(lista.map((o) => o.data_visita))].sort().map((d) => <option key={d} value={d}>{nomeDia(d)}</option>)}
+                </select>
+                <select value={tipo} onChange={(e) => setTipo(e.target.value)} aria-label="Tipo de O.S.">
+                  <option value="st">Só ST</option>
+                  <option value="">Todos os tipos</option>
+                </select>
               </div>
               <div className="pp-filtros" style={{ margin: "0 0 12px" }}>
                 {FILTROS.map(([id, nome]) => (
-                  <button key={id} type="button" className={`ft-chip${sit === id ? " on" : ""}`} aria-pressed={sit === id} onClick={() => setSit(id)}>{nome} <span className="qtd">{lista.filter((o) => noFiltro(o, id)).length}</span></button>
+                  <button key={id} type="button" className={`ft-chip${sit === id ? " on" : ""}`} aria-pressed={sit === id} onClick={() => setSit(id)}>{nome} <span className="qtd">{base.filter((o) => noFiltro(o, id)).length}</span></button>
                 ))}
-                <button type="button" className={`ft-chip${mesmo ? " on" : ""}`} aria-pressed={mesmo} onClick={() => setMesmo((m) => !m)}>Mesmo FTTH <span className="qtd">{caixas.size}</span></button>
+                <button type="button" className={`ft-chip${mesmo ? " on" : ""}`} aria-pressed={mesmo} onClick={() => { if (!mesmo) setSit(""); setMesmo(!mesmo); }}>Mesmo FTTH <span className="qtd">{caixas.size}</span></button>
               </div>
-              {!visiveis.length && <div className="card"><div className="empty">Nenhuma O.S. neste filtro.</div></div>}
-              {!mesmo ? <div className="pp-lista">{visiveis.map(cartao)}</div> : [...caixas].map(([chave, itens]) => {
+              {sit === "em_analise" && dados.pode_analisar && (
+                <div className="ft-seg ao-quem" role="group" aria-label="De quem">
+                  {[["minhas", "Apenas minhas", (o) => o.analista_id === eu], ["equipe", "Toda a equipe", () => true]].map(([id, nome, f]) => (
+                    <button key={id} type="button" className={quem === id ? "on" : ""} aria-pressed={quem === id} onClick={() => setQuem(id)}>{nome} <span className="qtd">{base.filter((o) => o.situacao === "em_analise" && f(o)).length}</span></button>
+                  ))}
+                </div>
+              )}
+              {!visiveis.length && <div className="card"><div className="empty">{soMinhas ? "Você não tem O.S. em análise neste filtro." : "Nenhuma O.S. neste filtro."}</div></div>}
+              {!mesmo ? porDia.map(([d, itens]) => (
+                <div key={d}><h3 className="ao-dia">{nomeDia(d)} <span>· {itens.length} O.S.</span></h3><div className="pp-lista">{itens.map(cartao)}</div></div>
+              )) : [...caixas].map(([chave, itens]) => {
                 const v = visiveis.filter((o) => o.ftth_chave === chave);
                 return v.length > 0 && (
                   <div key={chave} className="ao-caixa">
-                    <div className="ao-caixa-topo"><b>{chave}</b><span className="pp-dica">{itens.length} O.S. de conexão abertas</span>
-                      {dados.pode_analisar && <button type="button" className="btn btn-ghost btn-sm" onClick={() => massiva(chave, itens)}>Concluir todas como massiva</button>}
+                    <div className="ao-caixa-topo"><b>{chave}</b><span className="pp-dica">{itens.length} O.S. de conexão, {itens.filter(aberta).length} em aberto</span>
+                      {dados.pode_analisar && itens.some(aberta) && <button type="button" className="btn btn-ghost btn-sm" onClick={() => massiva(chave, itens.filter(aberta))}>Concluir todas como massiva</button>}
                     </div>
                     <div className="pp-lista">{v.map(cartao)}</div>
                   </div>
@@ -155,8 +203,8 @@ export default function AnaliseOs({ acesso }) {
                 <>
                   <button type="button" className="btn btn-ghost btn-sm ao-voltar" onClick={() => setSel(null)}>← Voltar à fila</button>
                   <AnaliseOsFicha o={atual} eu={dados.eu} pode={dados.pode_analisar} manual={!ixc.configurado} horarios={ixc.horarios}
-                    vizinhas={aberta(atual) && atual.conexao ? (caixas.get(atual.ftth_chave)?.length || 1) - 1 : 0} agir={agir} confirm={confirm}
-                    onVerCaixa={() => { setMesmo(true); setSit(""); setSel(null); }} />
+                    vizinhas={aberta(atual) && atual.conexao ? (abertas.get(atual.ftth_chave)?.length || 1) - 1 : 0} agir={agir} guardar={guardar} confirm={confirm} showToast={showToast}
+                    onVerCaixa={() => { setMesmo(true); setSit(""); setDia(""); setRegiao(""); setBusca(""); setSel(null); }} />
                 </>
               ) : <div className="card"><div className="empty">Escolha uma O.S. na lista para ver os dados e fazer a análise.</div></div>}
             </div>

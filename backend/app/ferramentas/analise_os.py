@@ -56,6 +56,7 @@ COLUNAS = {
 _CONEXAO = re.compile(r"SEM ACESSO A INTERNET|LED LOS|ATENUADO|LENTID|QUEDAS")
 _NAO_E_CLIENTE = re.compile(r"^(HORARIO BLOQUEADO|BLOQUEADO|EXPIRADO)")
 _SEM_INTERVENCAO = re.compile(r"NORMALIZ|SEM INTERVEN|IMPRODUTIV")
+_OUTROS_TIPOS = re.compile(r"^(COP|CGR|O\.? ?S\b|OP)\b")   # o resto conta como ST (inclusive em branco)
 _ENCERRADA_COP = re.compile(r"^(EXECUTADA|NORMALIZADA|CANCELADA)")
 
 
@@ -82,6 +83,10 @@ def chave_ftth(regiao: str, ftth: str | None) -> str | None:
 
 def e_conexao(nomenclatura: str | None) -> bool:
     return bool(_CONEXAO.search(plano(nomenclatura)))
+
+
+def e_suporte(nomenclatura: str | None) -> bool:
+    return not _OUTROS_TIPOS.match(plano(nomenclatura))
 
 
 def encerrada_cop(status: str | None) -> bool:

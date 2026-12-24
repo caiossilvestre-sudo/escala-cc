@@ -373,3 +373,15 @@ class FtOsAnalise(Base):
     resultado = Column(String, nullable=True)               # sem_visita | manter_visita | massiva
     concluida_em = Column(DateTime, nullable=True, index=True)
     criado_em = Column(DateTime, default=datetime.utcnow)
+
+
+class FtOsContato(Base):
+    """Contato com o cliente de uma O.S. analisada. Fica separado da análise porque
+    pode ser outra pessoa: a madrugada valida e o pessoal do dia liga."""
+    __tablename__ = "ft_os_contatos"
+    id = Column(String, primary_key=True, default=gen_id)
+    os_id = Column(String, nullable=False, index=True)
+    colaborador_id = Column(String, ForeignKey("colaboradores.id"), nullable=False)
+    resultado = Column(String, nullable=False)              # normal | insatisfeito | com_problema | sem_contato
+    observacao = Column(Text, nullable=True)
+    criado_em = Column(DateTime, default=datetime.utcnow, index=True)
