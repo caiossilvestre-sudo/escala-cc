@@ -35,10 +35,10 @@ RESULTADOS = {"sem_visita": "Resolvida sem visita", "manter_visita": "Manter vis
 
 
 def pode_script(user: Colaborador) -> bool:
-    """A busca por script no IXC é de UMA pessoa: o e-mail em ANALISE_OS_SCRIPT_USUARIO (.env).
+    """A busca por script no IXC é só de quem está em ANALISE_OS_SCRIPT_USUARIO (.env): e-mails separados por vírgula.
     Não é uma permissão da tela, então nenhum outro admin consegue liberar. Vazio = ninguém."""
-    dono = os.getenv("ANALISE_OS_SCRIPT_USUARIO", "").strip().lower()
-    return bool(dono) and (user.email or "").strip().lower() == dono
+    donos = {e.strip().lower() for e in os.getenv("ANALISE_OS_SCRIPT_USUARIO", "").split(",") if e.strip()}
+    return (user.email or "").strip().lower() in donos
 
 
 def exigir_script(user: Colaborador = Depends(ANALISAR)) -> Colaborador:

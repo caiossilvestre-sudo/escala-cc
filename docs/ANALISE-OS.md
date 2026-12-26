@@ -55,7 +55,7 @@ Lê a descrição do atendente e aponta o que o procedimento pede e não aparece
 |---|---|
 | `ANALISE_OS_AGENDA_URL` | endereço do Apps Script publicado (termina em `/exec`) |
 | `ANALISE_OS_AGENDA_CHAVE` | a mesma chave cadastrada no Apps Script |
-| `ANALISE_OS_SCRIPT_USUARIO` | e-mail do **único** usuário que vê e usa "Buscar no IXC" (script). Vazio = ninguém |
+| `ANALISE_OS_SCRIPT_USUARIO` | e-mails, separados por vírgula, dos **únicos** usuários que veem e usam "Buscar no IXC" (script). Vazio = ninguém |
 | `ANALISE_OS_IXC_TOKEN` | token de API do IXC, só leitura (`id:chave`). Vazio = descrições coladas na tela |
 | `ANALISE_OS_IXC_URL` | padrão `https://ixc.life.net.br` |
 
