@@ -12,6 +12,7 @@ Toda ação fica no audit_log.
 import base64
 import binascii
 import json
+import os
 from datetime import date, datetime, timedelta
 from typing import Literal
 
@@ -23,13 +24,28 @@ from sqlalchemy.orm import Session
 from app.core.deps import log_action
 from app.db.models import AuditLog, Colaborador, Configuracao
 from app.db.session import get_db
-from app.ferramentas import analise_os as A, importar_ixc as I
+from app.ferramentas import analise_os as A, importar_ixc as I, pre_analise as P
 from app.ferramentas.models import FtOsAnalise, FtOsContato
 from app.ferramentas.seguranca import exigir
 
 VER, ANALISAR = exigir("analise_os.ver"), exigir("analise_os.analisar")
 RESULTADOS = {"sem_visita": "Resolvida sem visita", "manter_visita": "Manter visita",
               "manter_insatisfeito": "Manter visita: cliente insatisfeito", "massiva": "Rede / massiva"}
+
+
+
+def pode_script(user: Colaborador) -> bool:
+    """A busca por script no IXC é de UMA pessoa: o e-mail em ANALISE_OS_SCRIPT_USUARIO (.env).
+    Não é uma permissão da tela, então nenhum outro admin consegue liberar. Vazio = ninguém."""
+    dono = os.getenv("ANALISE_OS_SCRIPT_USUARIO", "").strip().lower()
+    return bool(dono) and (user.email or "").strip().lower() == dono
+
+
+def exigir_script(user: Colaborador = Depends(ANALISAR)) -> Colaborador:
+    if not pode_script(user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "A busca no IXC por script não está liberada para o seu usuário.")
+    return user
+
 
 router = APIRouter(prefix="/analise-os", tags=["ferramentas · análise de O.S."])
 
@@ -123,6 +139,11 @@ def liberados(o) -> list[str]:
     return ok
 
 
+def pre(o) -> dict | None:
+    """Pré-análise automática da abertura (só ST). Sugere; quem responde é o analista."""
+    return P.conferir(o.abertura_desc, o.abertura_motivo or o.nomenclatura) if A.e_suporte(o.nomenclatura) else None
+
+
 CAMPOS = ("os_id", "regiao", "cliente", "ftth", "ftth_chave", "nomenclatura", "data_visita", "periodo", "data_abertura",
           "tecnico_agenda", "reincidencia", "observacao_agenda", "status_cop", "abertura_desc", "abertura_por", "abertura_motivo",
           "tec_desc", "tec_por", "tec_diag", "baixada_em", "ixc_em", "situacao", "analista_id", "preenchimento", "normalizou",
@@ -136,6 +157,7 @@ def _dict(o: FtOsAnalise, nomes: dict, contatos: list) -> dict:
     d["planilha_atrasada"] = bool(baixada) and not A.encerrada_cop(o.status_cop)
     if d["planilha_atrasada"]:
         d["status_planilha"], d["status_cop"] = o.status_cop, baixada
+    d["pre"] = pre(o)
     d.update(analista=nomes.get(o.analista_id), conexao=A.e_conexao(o.nomenclatura), st=A.e_suporte(o.nomenclatura),
              encerrada_cop=A.encerrada(o),
              precisa_contato=precisa_contato(o), liberados=liberados(o),
@@ -194,7 +216,7 @@ def fila(atualizar: bool = False, db: Session = Depends(get_db), user: Colaborad
         "os": _dicts(db, lista),
         "agenda": {"ok": ag["ok"], "quando": ag["quando"], "erro": ag["erro"]},
         "ixc": {"configurado": A.ixc_configurado(), "horarios": A.horarios(db), "ultima": A.ultima_ixc(db), "importacao": ultima_importacao(db)},
-        "eu": user.id, "pode_analisar": "analise_os.analisar" in user.ft_permissoes,
+        "eu": user.id, "pode_analisar": "analise_os.analisar" in user.ft_permissoes, "pode_script": pode_script(user) and "analise_os.analisar" in user.ft_permissoes,
     }
 
 
@@ -332,6 +354,7 @@ class ArquivoIn(BaseModel):
 class ImportarIn(BaseModel):
     arquivos: list[ArquivoIn] = Field(min_length=1, max_length=6)
     gravar: bool = False
+    pelo_script: bool = False
 
 
 def ultima_importacao(db: Session) -> dict | None:
@@ -346,7 +369,7 @@ def ultima_importacao(db: Session) -> dict | None:
 
 
 @router.get("/importar/falta")
-def falta_importar(db: Session = Depends(get_db), user: Colaborador = Depends(ANALISAR)):
+def falta_importar(db: Session = Depends(get_db), user: Colaborador = Depends(exigir_script)):
     """O que ainda falta buscar no IXC, para o atalho não reler o que já veio. Datas no horário de São Paulo."""
     A.atualizar_agenda(db)
     agora, hoje = datetime.utcnow() - timedelta(hours=3), A.hoje()
@@ -379,6 +402,8 @@ def falta_importar(db: Session = Depends(get_db), user: Colaborador = Depends(AN
 def importar(body: ImportarIn, request: Request, db: Session = Depends(get_db), user: Colaborador = Depends(ANALISAR)):
     """Lê os relatórios do IXC na memória. Com gravar=false só mostra o que faria.
     O arquivo não é guardado em lugar nenhum, nem o nome dele vai para o log."""
+    if body.pelo_script:
+        exigir_script(user)
     if sum(len(a.base64) for a in body.arquivos) > I.MAX_BYTES * 4 // 3 + 600:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Os arquivos passam de 8 MB. Gere com menos dias.")
     pdfs, listas, arquivos = [], [], []
@@ -429,7 +454,7 @@ def importar(body: ImportarIn, request: Request, db: Session = Depends(get_db), 
         else:
             db.add(Configuracao(chave=CHAVE_IMPORTACAO, valor=u))
         db.commit()
-        log_action(db, request, user, "analise_os_importar", "ft_os_analise", None, {"lidas": len(lidas), "gravadas": len(entram), "problemas": len(problemas)})
+        log_action(db, request, user, "analise_os_importar", "ft_os_analise", None, {"lidas": len(lidas), "gravadas": len(entram), "problemas": len(problemas), "pelo_script": body.pelo_script})
     else:
         db.rollback()  # prévia: desfaz tudo
     return {"gravado": body.gravar, "arquivos": arquivos, "lidas": len(lidas), "fora": sum(i not in nossas for i in lidas), "iguais": iguais, "mantidos": mantidos,
@@ -444,7 +469,7 @@ def retorno(dias: int = Query(30, ge=1, le=365), so_sem: bool = False, db: Sessi
              .order_by(FtOsAnalise.baixada_em.desc(), FtOsAnalise.os_id.desc()).all())
     if so_sem:
         lista = [o for o in lista if A.sem_intervencao(o.tec_diag)]
-    return {"total": len(lista), "importacao": ultima_importacao(db), "pode_importar": "analise_os.analisar" in user.ft_permissoes,
+    return {"total": len(lista), "importacao": ultima_importacao(db), "pode_importar": "analise_os.analisar" in user.ft_permissoes, "pode_script": pode_script(user),
             "os": [{**d, "categoria": A.categoria_retorno(d["tec_diag"])} for d in _dicts(db, lista[:300])]}
 
 
@@ -477,7 +502,7 @@ def painel(dias: int = Query(7, ge=1, le=366), ini: date | None = None, fim: dat
         return {
             "os_id": o.os_id, "cliente": o.cliente, "regiao": o.regiao, "motivo": o.abertura_motivo or o.nomenclatura, "st": A.e_suporte(o.nomenclatura),
             "quem_abriu": o.abertura_por, "analista": nomes.get(o.analista_id), "situacao": o.situacao, "resultado": o.resultado,
-            "incorreta": o.preenchimento == "nao", "data_visita": o.data_visita, "na_fila": o.os_id in na_fila, "encerrada_cop": A.encerrada(o),
+            "incorreta": o.preenchimento == "nao", "correta": o.preenchimento == "sim", "pre": pre(o), "data_visita": o.data_visita, "na_fila": o.os_id in na_fila, "encerrada_cop": A.encerrada(o),
             # só valem no período escolhido
             "concluida": concluida if concluida and ini <= concluida <= fim else None, "baixada": baixada,
             "categoria": A.categoria_retorno(o.tec_diag) if baixada else None, "sem_ir": bool(baixada) and A.sem_ir(o.tec_diag),

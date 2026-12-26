@@ -1,7 +1,7 @@
 import { useState } from "react";
 import useAutosave, { EstadoSalvo } from "./useAutosave";
 import { dataHora } from "./util";
-import { CONTATO as NOME_CONTATO, Quem, Situacao, blocosVazios, dataBR, RESULTADO } from "./analiseOsUtil";
+import { CONTATO as NOME_CONTATO, Quem, PreAnalise, Situacao, dataBR, RESULTADO } from "./analiseOsUtil";
 
 const SIM_NAO = [["sim", "Sim"], ["nao", "Não"]];
 const PERGUNTAS = [
@@ -72,7 +72,6 @@ export default function AnaliseOsFicha({ o, eu, pode, manual, horarios, vizinhas
   const [indo, setIndo] = useState(false);
   const minha = pode && o.situacao === "em_analise" && o.analista_id === eu;
   const obs = useAutosave({ chave: `${eu}:${o.os_id}:observacao`, inicial: o.observacao || "", ativo: minha, salvar: (t) => guardar("patch", o.os_id, { observacao: t }) });
-  const vazios = blocosVazios(o.abertura_desc);
   const responder = (corpo) => agir("patch", o.os_id, corpo);
 
   const pergunta = ([campo, texto, opcoes]) => (
@@ -126,7 +125,7 @@ export default function AnaliseOsFicha({ o, eu, pode, manual, horarios, vizinhas
             <Dados itens={[["Motivo", o.abertura_motivo || o.nomenclatura], ["Quem abriu", o.abertura_por]]} />
             {o.abertura_desc ? <div className="ao-texto">{o.abertura_desc}</div>
               : <p className="pp-dica">{manual ? "Abra a O.S. no IXC e cole aqui a descrição." : `Ainda não veio do IXC (busca às ${horarios.join(" e ")}). Se tiver pressa, cole aqui.`}</p>}
-            {vazios.length > 0 && <div className="warn-box ao-aviso">Parece em branco: {vazios.join(" e ")}. Confira antes de responder se está preenchida corretamente.</div>}
+            <PreAnalise o={o} />
             {pode && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setColar("abertura")}>{o.abertura_desc ? "Corrigir texto" : "Colar descrição"}</button>}
           </>
         )}

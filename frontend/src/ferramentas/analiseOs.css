@@ -74,3 +74,9 @@
 .av-item { border-top: 1px solid var(--border); padding: 12px 0; display: grid; gap: 5px; font-size: 13px; overflow-wrap: anywhere; }
 .av-detalhe { background: var(--canvas); border-radius: 8px; padding: 10px 12px; } .av-detalhe h4 { margin: 10px 0 3px; font-size: 12px; color: var(--text-muted); } .av-detalhe h4:first-of-type { margin-top: 0; }
 @media (max-width: 480px) { .av-quadros { grid-template-columns: minmax(0, 1fr); } .av-acao > button { border-left: 0; flex-basis: 45%; } .av-fim { margin-left: 0; } }
+
+/* Pré-análise automática */
+.ao-pre { border: 1px solid var(--border); border-left: 4px solid var(--border); border-radius: 8px; padding: 10px 12px; margin: 10px 0; font-size: 13px; }
+.ao-pre.falta { border-left-color: var(--primary); }
+.ao-pre ul { margin: 4px 0 8px; padding-left: 18px; } .ao-pre li { margin: 2px 0; } .ao-pre small { color: var(--text-muted); }
+.ao-pre .pp-dica { margin: 4px 0 0; }

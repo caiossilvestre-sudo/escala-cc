@@ -31,11 +31,31 @@ Em qualquer tela com o botão **Permissões** (admin): colunas **Análise de O.S
 - "Sem intervenção" = diagnóstico do técnico com NORMALIZ…, SEM INTERVEN… ou IMPRODUTIV… (`_SEM_INTERVENCAO` em `analise_os.py`).
 - Assumir, concluir, contato, reabrir, massiva e textos colados ficam no `audit_log`.
 
+## Pré-análise automática (`pre_analise.py`)
+Lê a descrição do atendente e aponta o que o procedimento pede e não aparece no texto. É feita por regras fixas no próprio servidor (sem IA, nada sai dele), não grava nada e não responde pelo analista. Só confere se o assunto foi **anotado**, não se é verdade.
+
+| Motivo | Falta se não tiver | Fonte |
+|---|---|---|
+| Todos | o que o cliente relatou; o que foi feito (se o modelo foi usado) | campo Descrição da O.S. nos POPs |
+| LED LOS | Reports; sinal na ONU (cabos: só "confira") | PG-ST141 p. 4 e 7 |
+| Sem acesso à Internet | Reports; luzes; cabos; login; sinal na ONU | PG-ST141 p. 4, 6 e 7 |
+| Sinal atenuado | valor em dBm; só o cliente ou a CTO toda | PG-ST144 p. 4, PG-ST141 p. 9 |
+| Lentidão | Wi-Fi/cabo e aparelhos; sinal na ONU | PG-ST144 p. 3 e 4 |
+| Quedas | Wi-Fi/cabo e aparelhos; login/desconexão | PG-ST143 p. 6 |
+| Life Guard sem imagem | fonte ou switch PoE; cabos | PG-ST076 p. 14 |
+| TV | sinal na ONU; reinício do STB | PG-ST151 p. 2 |
+
+- Motivo fora da tabela aparece como "Sem regra" (se nada geral faltar) e não entra na conta.
+- "Confira" não conta como incompleta: sinal anotado bom com motivo de sinal ruim, reincidência não marcada.
+- Alarme do monitoramento (PRTG, ticket, CCO) não é cobrado de luz, cabo e tomada: não havia cliente na linha.
+- Para mudar, edite `REGRAS`; vale na hora também para as O.S. antigas. Os POPs do N1 não estavam no sistema quando isto foi feito.
+
 ## Ligações (`backend/.env`)
 | Variável | Para quê |
 |---|---|
 | `ANALISE_OS_AGENDA_URL` | endereço do Apps Script publicado (termina em `/exec`) |
 | `ANALISE_OS_AGENDA_CHAVE` | a mesma chave cadastrada no Apps Script |
+| `ANALISE_OS_SCRIPT_USUARIO` | e-mail do **único** usuário que vê e usa "Buscar no IXC" (script). Vazio = ninguém |
 | `ANALISE_OS_IXC_TOKEN` | token de API do IXC, só leitura (`id:chave`). Vazio = descrições coladas na tela |
 | `ANALISE_OS_IXC_URL` | padrão `https://ixc.life.net.br` |
 
@@ -58,7 +78,7 @@ Uma vez por dia, quem tem **Analisar** baixa e solta na tela:
 
 3. (Opcional) **Lista de Atendimentos** com ID, Cliente, Assunto, Criado em e Usuário: preenche **quem abriu**, pelo ID do atendimento ou, sem ele, por cliente e dia de abertura (em dúvida entre duas pessoas, fica em branco).
 
-- **Favorito "Enviar O.S."** (`coletorIxc.js`): clicado na página do IXC, faz os mesmos passos pela tela e entrega os dados na prévia, sem baixar arquivo. Se a aba do sistema não foi quem abriu o IXC, mostra o botão "Abrir a prévia" no fim. Antes de buscar, consulta `/importar/falta` e lê só o que falta desde a última importação (com 2 h de folga). Autorizado pelo TI em 24/12/2026 (a API não foi liberada por custo). Se o IXC mudar a tela, ele para com um aviso e a importação por arquivo continua valendo.
+- **Favorito "Enviar O.S."** (`coletorIxc.js`): clicado na página do IXC, faz os mesmos passos pela tela e entrega os dados na prévia, sem baixar arquivo. Só roda com a resposta do sistema, que atende apenas o usuário de `ANALISE_OS_SCRIPT_USUARIO`; aberto por fora, para com um aviso. Antes de buscar, consulta `/importar/falta` e lê só o que falta desde a última importação (com 2 h de folga). Autorizado pelo TI em 24/12/2026 (a API não foi liberada por custo). Se o IXC mudar a tela, ele para com um aviso e a importação por arquivo continua valendo.
 - A prévia não grava nada. Os arquivos são lidos na memória e **descartados**: não ficam no servidor, no banco nem no log.
 - Só entram O.S. que estão na agenda e com o mesmo cliente. Só preenche campo vazio.
 - Diagnóstico que começa com "SEM EXECUÇÃO" ou diz "AUSENTE" é um grupo próprio, separado de "Sem intervenção".

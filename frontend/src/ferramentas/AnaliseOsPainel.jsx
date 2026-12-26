@@ -71,7 +71,7 @@ export function AnaliseOsRetorno({ recebidos, aoUsar, aoImportar, showToast }) {
   const [d, erro] = useDados(`/ferramentas/analise-os/retorno?dias=${dias}&so_sem=${so}&v=${vez}`);
   return (
     <>
-    {importando && <AnaliseOsImportar recebidos={recebidos} showToast={showToast} onFechar={() => { setImportando(false); aoUsar(); }} onGravou={() => { setImportando(false); aoUsar(); setVez((v) => v + 1); aoImportar(); }} />}
+    {importando && <AnaliseOsImportar podeScript={!!d?.pode_script} recebidos={recebidos} showToast={showToast} onFechar={() => { setImportando(false); aoUsar(); }} onGravou={() => { setImportando(false); aoUsar(); setVez((v) => v + 1); aoImportar(); }} />}
     <div className="card">
       <div className="pp-cat-topo" style={{ marginBottom: 12, alignItems: "center" }}>
         <Periodo dias={dias} setDias={setDias} />

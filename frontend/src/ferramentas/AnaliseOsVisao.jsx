@@ -3,7 +3,7 @@ import { api } from "../api/client";
 import { Spinner, ErrorBox } from "../components/UI";
 import { dataHora } from "./util";
 import { Analise, CATEGORIA, TextoLongo } from "./AnaliseOsPainel";
-import { RESULTADO, Situacao, dataBR } from "./analiseOsUtil";
+import { COLUNAS_PRE, PreAnalise, RESULTADO, Situacao, baixarCsv, celulasPre, dataBR, incompleta } from "./analiseOsUtil";
 
 const B = "/ferramentas/analise-os";
 const PERIODOS = [["1", "Hoje"], ["7", "7 dias"], ["30", "30 dias"], ["90", "90 dias"], ["datas", "Escolher datas"]];
@@ -30,17 +30,8 @@ const DEPOIS = [
   ["Auditoria ou sem diagnóstico", (o) => !o.sem_ir && ["auditoria", "sem_diagnostico"].includes(o.categoria), "neutra"],
 ];
 
-function baixarCsv(nome, lista) {
-  const cel = (v) => { const t = String(v ?? ""); return `"${(/^[=+\-@\t\r]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`; };
-  const linhas = [["O.S.", "Cliente", "Região", "Motivo", "Quem abriu", "Data da visita", "Analista", "Resultado da análise", "Abertura incorreta", "Contato por", "Baixada em", "Retorno", "Diagnóstico", "Quem executou"],
-    ...lista.map((o) => [o.os_id, o.cliente, o.regiao, o.motivo, o.quem_abriu, dataBR(o.data_visita), o.analista, RESULTADO[o.resultado] || (o.situacao === "em_analise" ? "Em análise" : ""), o.incorreta ? "Sim" : "", o.contato_por, o.baixada ? dataBR(o.baixada) : "", o.categoria ? CATEGORIA[o.categoria][0] : "", o.tec_diag, o.tec_por])];
-  const url = URL.createObjectURL(new Blob([`\ufeff${linhas.map((l) => l.map(cel).join(";")).join("\r\n")}`], { type: "text/csv;charset=utf-8" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${nome}.csv`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
-}
+const exportar = (nome, lista) => baixarCsv(nome, ["O.S.", "Cliente", "Região", "Motivo", "Quem abriu", "Data da visita", ...COLUNAS_PRE, "Analista", "Resultado da análise", "Abertura incorreta", "Contato por", "Baixada em", "Retorno", "Diagnóstico", "Quem executou"],
+  lista.map((o) => [o.os_id, o.cliente, o.regiao, o.motivo, o.quem_abriu, dataBR(o.data_visita), ...celulasPre(o), o.analista, RESULTADO[o.resultado] || (o.situacao === "em_analise" ? "Em análise" : ""), o.incorreta ? "Sim" : "", o.contato_por, o.baixada ? dataBR(o.baixada) : "", o.categoria ? CATEGORIA[o.categoria][0] : "", o.tec_diag, o.tec_por]));
 
 /** Uma O.S. na gaveta; os textos completos só são buscados quando a pessoa abre. */
 function Item({ o, abrirNaFila }) {
@@ -57,6 +48,7 @@ function Item({ o, abrirNaFila }) {
       <div className="pp-dica">{semSt(o.motivo)}{o.quem_abriu && ` · Aberta por ${o.quem_abriu}`}</div>
       {o.tec_diag && <div>Técnico: {o.tec_diag}{o.tec_por && <span className="pp-dica"> · {o.tec_por}</span>}</div>}
       {o.observacao && <div>{o.observacao}</div>}
+      {incompleta(o) && <div className="pp-dica">Faltou: {o.pre.falta.map((i) => i.texto.toLowerCase()).join("; ")}</div>}
       <div className="ao-tags">
         <Situacao o={o} />{o.incorreta && <span className="pill pendente">Abertura incorreta</span>}
         {o.categoria && <span className={`pill ${CATEGORIA[o.categoria][1]}`}>{CATEGORIA[o.categoria][0]}</span>}
@@ -71,6 +63,7 @@ function Item({ o, abrirNaFila }) {
           {!d ? (!erro && <Spinner />) : (
             <>
               <h4>Atendente</h4><TextoLongo curto={(d.abertura_desc || "").trim()} inteiro={d.abertura_desc} />
+              <PreAnalise o={d} />
               <h4>Análise do suporte</h4><Analise o={d} />
               <h4>Técnico</h4><TextoLongo curto={(d.tec_desc || "").trim()} inteiro={d.tec_desc} />
             </>
@@ -97,7 +90,7 @@ function Gaveta({ g, fechar, filtrar, abrirNaFila }) {
         <div className="ao-l"><h2>{g.titulo}</h2><button type="button" className="btn btn-ghost btn-sm" onClick={fechar}>Fechar</button></div>
         <div className="av-acoes" style={{ margin: "8px 0 4px" }}>
           <span className="pp-dica">{g.os.length} O.S.</span>
-          {g.os.length > 0 && <button type="button" className="btn btn-ghost btn-sm" onClick={() => baixarCsv("analise-os-lista", g.os)}>Exportar</button>}
+          {g.os.length > 0 && <button type="button" className="btn btn-ghost btn-sm" onClick={() => exportar("analise-os-lista", g.os)}>Exportar</button>}
           {g.filtro && <button type="button" className="btn btn-ghost btn-sm" onClick={() => { filtrar(g.filtro); fechar(); }}>Filtrar o painel por isto</button>}
         </div>
         {!g.os.length && <div className="empty">Nenhuma O.S.</div>}
@@ -155,16 +148,16 @@ function PorDia({ baixadas, ini, fim, abrir }) {
 function QuemAbriu({ baixadas, abrir }) {
   const [ordem, setOrdem] = useState("n");
   const [todos, setTodos] = useState(false);
-  const linhas = conta(baixadas, (o) => o.quem_abriu).map((l) => ({ ...l, norm: l.os.filter((o) => o.categoria === "sem_intervencao"), inc: l.os.filter((o) => o.incorreta) }));
-  const valor = { n: (l) => l.n, norm: (l) => l.norm.length, inc: (l) => l.inc.length }[ordem];
+  const linhas = conta(baixadas, (o) => o.quem_abriu).map((l) => ({ ...l, norm: l.os.filter((o) => o.categoria === "sem_intervencao"), inc: l.os.filter((o) => o.incorreta), falta: l.os.filter(incompleta) }));
+  const valor = { n: (l) => l.n, norm: (l) => l.norm.length, inc: (l) => l.inc.length, falta: (l) => l.falta.length }[ordem];
   linhas.sort((a, b) => (a.nome === SEM) - (b.nome === SEM) || valor(b) - valor(a) || b.n - a.n);
   const Num = ({ l, os, t }) => <td className="num"><button type="button" disabled={!os.length} onClick={() => abrir(`${l.nome}: ${t}`, os, l.nome === SEM ? null : { quem_abriu: l.nome })}>{os.length}</button></td>;
   if (!linhas.length) return <div className="empty">Nenhuma O.S. baixada no período.</div>;
   return (
     <>
       <div className="ft-tabela-wrap"><table className="av-tabela">
-        <thead><tr><th>Atendente</th>{[["n", "O.S."], ["norm", "Normalizadas"], ["inc", "Incorretas"]].map(([id, t]) => <th key={id} className="num" aria-sort={ordem === id ? "descending" : "none"}><button type="button" onClick={() => setOrdem(id)}>{t}{ordem === id && " ▾"}</button></th>)}</tr></thead>
-        <tbody>{(todos ? linhas : linhas.slice(0, 8)).map((l) => <tr key={l.nome}><td>{l.nome}</td><Num l={l} os={l.os} t="O.S. baixadas" /><Num l={l} os={l.norm} t="normalizadas" /><Num l={l} os={l.inc} t="aberturas incorretas" /></tr>)}</tbody>
+        <thead><tr><th>Atendente</th>{[["n", "O.S."], ["norm", "Norm.", "Normalizadas"], ["inc", "Incor.", "Aberturas incorretas (analista)"], ["falta", "Falta", "Falta informação (pré-análise)"]].map(([id, t, longo]) => <th key={id} className="num" title={longo} aria-sort={ordem === id ? "descending" : "none"}><button type="button" onClick={() => setOrdem(id)}>{t}{ordem === id && " ▾"}</button></th>)}</tr></thead>
+        <tbody>{(todos ? linhas : linhas.slice(0, 8)).map((l) => <tr key={l.nome}><td>{l.nome}</td><Num l={l} os={l.os} t="O.S. baixadas" /><Num l={l} os={l.norm} t="normalizadas" /><Num l={l} os={l.inc} t="aberturas incorretas" /><Num l={l} os={l.falta} t="falta informação" /></tr>)}</tbody>
       </table></div>
       {linhas.length > 8 && <button type="button" className="ft-link" onClick={() => setTodos(!todos)}>{todos ? "Mostrar menos" : `Ver todos (${linhas.length})`}</button>}
     </>
@@ -214,12 +207,15 @@ export default function AnaliseOsVisao({ abrirNaFila }) {
     const comRetorno = baixadas.filter((o) => o.categoria !== "sem_diagnostico");
     const mantidas = comRetorno.filter(manter);
     const resolvidas = baixadas.filter(evitada);
+    const lidas = os.filter((o) => ["falta", "completa"].includes(o.pre?.nivel));
+    const faltas = new Map();
+    lidas.forEach((o) => o.pre.falta.forEach((i) => { const f = faltas.get(i.texto) || { nome: i.texto, pop: i.pop, os: [] }; f.os.push(o); faltas.set(i.texto, f); }));
     const equipe = new Map();
     const pessoa = (n) => { if (!equipe.has(n)) equipe.set(n, { nome: n, feitas: [], contatos: 0 }); return equipe.get(n); };
     feitas.forEach((o) => pessoa(o.analista || SEM).feitas.push(o));
     d.contatos.forEach((x) => { if (ids.has(x.os_id) || !Object.values(filtro).some(Boolean)) pessoa(x.por || SEM).contatos += 1; });
     return {
-      os, opcoes, baixadas, feitas, mantidas, resolvidas,
+      os, opcoes, lidas, faltas: [...faltas.values()].sort((a, b) => b.os.length - a.os.length), incompletas: pend.filter(incompleta), baixadas, feitas, mantidas, resolvidas,
       hoje: pend.filter((o) => o.data_visita <= d.hoje), amanha: pend.filter((o) => o.data_visita === amanha),
       contato: os.filter((o) => o.contato_pendente), agenda: os.filter((o) => o.falta_agenda), reagendar: os.filter((o) => o.reagendar),
       paradas: os.filter((o) => o.situacao === "em_analise" && o.encerrada_cop),
@@ -252,7 +248,7 @@ export default function AnaliseOsVisao({ abrirNaFila }) {
           </select>
         ))}
         {ativos.length > 0 && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFiltro(VAZIO)}>Limpar filtros</button>}
-        {c && <button type="button" className="btn btn-ghost btn-sm av-fim" disabled={!c.os.length} onClick={() => baixarCsv(`analise-os-${d.ini}-a-${d.fim}`, c.os)}>Exportar planilha</button>}
+        {c && <button type="button" className="btn btn-ghost btn-sm av-fim" disabled={!c.os.length} onClick={() => exportar(`analise-os-${d.ini}-a-${d.fim}`, c.os)}>Exportar planilha</button>}
       </div>
       <ErrorBox error={erro} />
       {!c ? (!erro && <Spinner />) : (
@@ -260,7 +256,7 @@ export default function AnaliseOsVisao({ abrirNaFila }) {
           {d.importacao?.atrasada && <div className="warn-box">Ninguém importou os relatórios do IXC desde {dataHora(d.importacao.em)}. Importe em Retorno do técnico.</div>}
           <section className="card av-acao" aria-label="Precisa de ação">
             <div><h3>Precisa de ação</h3><span className="pp-dica">Clique para abrir a lista</span></div>
-            {[["pendentes para hoje", c.hoje], ["pendentes para amanhã", c.amanha], ["falta falar com o cliente", c.contato], ['falta "Normalizada" na agenda', c.agenda], ["em análise, já baixadas", c.paradas], ...(c.reagendar.length ? [["para reagendar com o COP", c.reagendar]] : [])].map(([t, os]) => (
+            {[["pendentes para hoje", c.hoje], ["pendentes para amanhã", c.amanha], ["pendentes com informação faltando", c.incompletas], ["falta falar com o cliente", c.contato], ['falta "Normalizada" na agenda', c.agenda], ["em análise, já baixadas", c.paradas], ...(c.reagendar.length ? [["para reagendar com o COP", c.reagendar]] : [])].map(([t, os]) => (
               <button key={t} type="button" onClick={() => abrir(t[0].toUpperCase() + t.slice(1), os)}><strong className={os.length ? "" : "zero"}>{os.length}</strong><span>{t}</span></button>
             ))}
           </section>
@@ -286,7 +282,11 @@ export default function AnaliseOsVisao({ abrirNaFila }) {
             <Quadro titulo="O que o técnico encontrou" dica="Diagnósticos do IXC, agrupados">
               {!c.grupos.length ? <div className="empty">Nenhum diagnóstico no período.</div> : c.grupos.map((g) => <Barra key={g.nome} nome={g.nome} n={g.n} max={maxGrupo} cor={g.nome === "Normalizado" ? "" : "neutra"} onClick={() => abrir(`Diagnóstico: ${g.nome}`, g.os)} />)}
             </Quadro>
-            <Quadro titulo="Por quem abriu" dica="Baixadas, normalizadas e com abertura incorreta. Clique no título para ordenar"><QuemAbriu baixadas={c.baixadas} abrir={abrir} /></Quadro>
+            <Quadro titulo="O que mais falta na abertura" dica={`Pré-análise automática de ${c.lidas.length} O.S. do período e da fila, pelos procedimentos`}>
+              {!c.faltas.length ? <div className="empty">{c.lidas.length ? "Nada faltando." : "Nenhuma descrição do IXC no período."}</div> : c.faltas.slice(0, 9).map((f) => <Barra key={f.nome} nome={f.nome} n={f.os.length} max={c.faltas[0].os.length} onClick={() => abrir(`Faltou: ${f.nome}`, f.os)} />)}
+              {c.lidas.length > 0 && <button type="button" className="av-linha" onClick={() => abrir("Abertura completa na pré-análise", c.lidas.filter((o) => !incompleta(o)))}><span>Completas</span><b>{c.lidas.filter((o) => !incompleta(o)).length} de {c.lidas.length}</b></button>}
+            </Quadro>
+            <Quadro titulo="Por quem abriu" dica="Normalizadas, incorretas (analista) e com informação faltando (pré-análise)"><QuemAbriu baixadas={c.baixadas} abrir={abrir} /></Quadro>
             <Quadro titulo="Produção da equipe" dica="Análises concluídas e contatos com o cliente">
               {!c.equipe.length ? <div className="empty">Nada no período.</div> : (
                 <div className="ft-tabela-wrap"><table className="av-tabela"><thead><tr><th>Analista</th><th className="num">Análises</th><th className="num">Contatos</th></tr></thead>

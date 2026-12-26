@@ -2,9 +2,10 @@ export const IXC = "https://ixc.life.net.br";
 
 /**
  * Roda DENTRO da página do IXC, quando a pessoa clica no favorito. Faz o que ela faria à mão:
- * lê a lista de O.S. do filtro salvo, os atendimentos de suporte (quem abriu) e gera o relatório Detalhado de ontem e hoje.
+ * lê a lista de O.S. do filtro salvo, os atendimentos de suporte (quem abriu) e gera o relatório Detalhado.
  * Antes de buscar, pergunta ao sistema o que falta (O.S. incompletas e última importação) e lê só isso.
- * Entrega na aba do sistema que abriu o IXC; sem ela, mostra um botão para abrir a prévia no fim
+ * Só roda com o "ok" do sistema, que responde apenas ao usuário dono do script (ANALISE_OS_SCRIPT_USUARIO).
+ * Entrega na aba do sistema que abriu o IXC; se ela fechou no meio, mostra um botão para abrir a prévia
  * (abrir antes jogaria o IXC para segundo plano, e a lista dele não carrega escondida).
  * Não lê telefone, login nem senha, não altera nada no IXC e não grava aqui: abre a prévia.
  * Precisa ser uma função fechada: vira texto no atalho e não enxerga nada deste arquivo.
@@ -22,7 +23,6 @@ function coletor(destino) {
   const diz = (t) => { faixa.textContent = `Suporte Técnico: ${t}`; };
   const br = (d) => `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
   const hoje = new Date();
-  const ontem = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - 1);
   const menu = (n) => { const a = [...document.querySelectorAll("a")].filter((x) => x.textContent.trim() === "Ordens de serviço")[n]; if (!a) throw new Error("não achei o menu Ordens de serviço."); a.click(); };
   const b64 = async (blob) => { const r = new FileReader(); await new Promise((ok, no) => { r.onload = ok; r.onerror = no; r.readAsDataURL(blob); }); return String(r.result).split(",")[1]; };
 
@@ -149,7 +149,7 @@ function coletor(destino) {
     b.onclick = () => ok(window.open(`${destino}/#ft-analise-os`, "suporte_tecnico"));
     faixa.appendChild(b);
   });
-  /** O que o sistema ainda não tem. Sem resposta (IXC aberto por fora), busca ontem e hoje. */
+  /** O que o sistema ainda não tem. Sem resposta, a busca não roda: o usuário não está liberado ou o IXC foi aberto por fora. */
   const pedirPlano = async (janela) => {
     let plano = null;
     const ouvir = (e) => { if (e.origin === destino && e.data && e.data.tipo === "ao-plano") plano = e.data.plano; };
@@ -176,8 +176,9 @@ function coletor(destino) {
     try {
       const origem = window.opener && !window.opener.closed ? window.opener : null;
       diz("vendo o que falta…");
-      const i = `${br(ontem)} 00:00:00`, f = `${br(hoje)} 23:59:59`;
-      const plano = (origem && await pedirPlano(origem)) || { retorno_desde: i, abertura_desde: i, quem_desde: null, quem: true, diagnostico: null };
+      const f = `${br(hoje)} 23:59:59`;
+      const plano = origem && await pedirPlano(origem);
+      if (!plano) throw new Error('não liberado. Abra o IXC pelo botão "Buscar no IXC" da Análise de O.S., com o usuário autorizado.');
       let abriu = null;
       const osLista = plano.diagnostico && !plano.diagnostico.length ? null : await lista(plano.diagnostico);
       try { if (plano.quem) abriu = await atendimentos(plano.quem_desde); } catch (_) { /* sem quem abriu; o resto continua */ }

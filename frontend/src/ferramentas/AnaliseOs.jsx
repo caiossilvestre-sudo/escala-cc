@@ -6,7 +6,7 @@ import { dataHora } from "./util";
 import AnaliseOsFicha from "./AnaliseOsFicha";
 import { AnaliseOsRetorno } from "./AnaliseOsPainel";
 import AnaliseOsVisao from "./AnaliseOsVisao";
-import { Quem, Situacao, aberta, dataBR, resumoAbertura } from "./analiseOsUtil";
+import { COLUNAS_PRE, Quem, RESULTADO, Situacao, aberta, baixarCsv, celulasPre, dataBR, incompleta, resumoAbertura } from "./analiseOsUtil";
 import { IXC } from "./coletorIxc";
 import Permissoes from "./Permissoes";
 import "./ferramentas.css";
@@ -42,6 +42,7 @@ export default function AnaliseOs({ acesso }) {
   const [lendo, setLendo] = useState(false);
   const [sit, setSit] = useState("pendente");
   const [mesmo, setMesmo] = useState(false);
+  const [faltou, setFaltou] = useState(false);
   const [regiao, setRegiao] = useState("");
   const [tipo, setTipo] = useState("st"); // só ST | todos
   const [dia, setDia] = useState("");
@@ -64,9 +65,9 @@ export default function AnaliseOs({ acesso }) {
 
   // favorito "Enviar O.S." clicado na página do IXC: só aceita de lá e só abre a prévia
   const [recebidos, setRecebidos] = useState(null);
-  const podeImportar = !!dados?.pode_analisar;
+  const podeScript = !!dados?.pode_script; // um usuário só (.env do servidor)
   useEffect(() => {
-    if (!podeImportar) return undefined;
+    if (!podeScript) return undefined;
     const ouvir = (e) => {
       if (e.origin !== IXC || !e.source || !e.data) return;
       if (e.data.tipo === "ao-ola") e.source.postMessage({ tipo: "ao-pronto" }, IXC);
@@ -81,7 +82,7 @@ export default function AnaliseOs({ acesso }) {
     };
     window.addEventListener("message", ouvir);
     return () => window.removeEventListener("message", ouvir);
-  }, [podeImportar]);
+  }, [podeScript]);
 
   // o navegador não deixa um site executar comandos em outro: aqui abre o IXC, e o favorito faz a busca lá
   const buscarIxc = () => {
@@ -99,9 +100,9 @@ export default function AnaliseOs({ acesso }) {
   // tudo menos a situação: é sobre isto que os botões contam
   const base = useMemo(() => {
     const q = busca.trim().toLowerCase();
-    return lista.filter((o) => (!tipo || o.st) && (!regiao || o.regiao === regiao) && (!dia || o.data_visita === dia) && (!mesmo || caixas.has(o.ftth_chave) && o.conexao)
+    return lista.filter((o) => (!tipo || o.st) && (!regiao || o.regiao === regiao) && (!dia || o.data_visita === dia) && (!mesmo || caixas.has(o.ftth_chave) && o.conexao) && (!faltou || incompleta(o))
       && (!q || `${o.os_id} ${o.cliente} ${o.ftth} ${o.nomenclatura}`.toLowerCase().includes(q)));
-  }, [lista, tipo, regiao, dia, mesmo, caixas, busca]);
+  }, [lista, tipo, regiao, dia, mesmo, faltou, caixas, busca]);
   const eu = dados?.eu;
   const soMinhas = sit === "em_analise" && dados?.pode_analisar && quem === "minhas";
   const visiveis = base.filter((o) => noFiltro(o, sit) && (!soMinhas || o.analista_id === eu));
@@ -147,14 +148,19 @@ export default function AnaliseOs({ acesso }) {
         <Situacao o={o} />
         {o.reagendar && <span className="pill rejeitada">Reagendar com o COP</span>}
         {abertas.has(o.ftth_chave) && aberta(o) && o.conexao && <span className="pill rejeitada">{abertas.get(o.ftth_chave).length} no mesmo FTTH</span>}
+        {incompleta(o) && aberta(o) && <span className="pill ft-desc" title={o.pre.falta.map((i) => i.texto).join("\n")}>{o.pre.falta.length > 1 ? `Faltam ${o.pre.falta.length} informações` : "Falta 1 informação"}</span>}
         {o.falta_agenda && <span className="pill pendente">Falta marcar na agenda</span>}
         {o.status_cop && <span className="pill ft-desc" title={o.planilha_atrasada ? "Baixada no IXC; a planilha ainda não foi atualizada" : undefined}>{o.status_cop}</span>}
       </span>
     </button>
   );
 
+  const exportar = () => baixarCsv("analise-os-fila", ["O.S.", "Data da visita", "Período", "Região", "Cliente", "FTTH", "Motivo", "Quem abriu", ...COLUNAS_PRE, "Situação", "Analista", "Descrição do atendente"],
+    visiveis.map((o) => [o.os_id, dataBR(o.data_visita), o.periodo, o.regiao, o.cliente, o.ftth, o.abertura_motivo || o.nomenclatura, o.abertura_por, ...celulasPre(o),
+      o.contato_pendente ? "Resolvida, falta contato" : RESULTADO[o.resultado] || (o.situacao === "em_analise" ? "Em análise" : o.encerrada_cop ? "Não analisada" : "Pendente"), o.analista, o.abertura_desc]));
+
   // vindo do painel: mostra a O.S. na fila, sem filtro que a esconda
-  const abrirNaFila = (os_id) => { setAba("fila"); setSit(""); setTipo(""); setRegiao(""); setDia(""); setBusca(os_id); setMesmo(false); setSel(os_id); };
+  const abrirNaFila = (os_id) => { setAba("fila"); setSit(""); setTipo(""); setRegiao(""); setDia(""); setBusca(os_id); setMesmo(false); setFaltou(false); setSel(os_id); };
 
   const ixc = dados?.ixc;
   const situacaoIxc = ixc && (!ixc.configurado ? (ixc.importacao ? `IXC importado em ${dataHora(ixc.importacao.em)} por ${ixc.importacao.por}` : "IXC: ainda não importado") : `IXC às ${ixc.horarios.join(" e ")}${ixc.ultima ? ` · última ${dataHora(ixc.ultima.em)}${ixc.ultima.ok ? "" : " com erro"}` : ""}`);
@@ -167,7 +173,7 @@ export default function AnaliseOs({ acesso }) {
         right={(
           <div style={{ display: "flex", gap: 8 }}>
             {acesso?.tem("ft.admin") && <button type="button" className="btn btn-ghost" onClick={() => setPermissoes(true)}>Permissões</button>}
-            {acesso?.tem("ft.admin") && podeImportar && <button type="button" className="btn btn-ghost" onClick={buscarIxc}>Buscar no IXC</button>}
+            {podeScript && <button type="button" className="btn btn-ghost" onClick={buscarIxc}>Buscar no IXC</button>}
             <button type="button" className="btn btn-ghost" disabled={lendo} onClick={() => carregar(true)}>{lendo ? "Lendo…" : "Atualizar agenda"}</button>
           </div>
         )}
@@ -210,6 +216,8 @@ export default function AnaliseOs({ acesso }) {
                   <button key={id} type="button" className={`ft-chip${sit === id ? " on" : ""}`} aria-pressed={sit === id} onClick={() => setSit(id)}>{nome} <span className="qtd">{base.filter((o) => noFiltro(o, id)).length}</span></button>
                 ))}
                 <button type="button" className={`ft-chip${mesmo ? " on" : ""}`} aria-pressed={mesmo} onClick={() => { if (!mesmo) setSit(""); setMesmo(!mesmo); }}>Mesmo FTTH <span className="qtd">{caixas.size}</span></button>
+                <button type="button" className={`ft-chip${faltou ? " on" : ""}`} aria-pressed={faltou} title="Pré-análise automática: o texto não tem algo que o procedimento pede" onClick={() => setFaltou(!faltou)}>Falta informação <span className="qtd">{(faltou ? visiveis : visiveis.filter(incompleta)).length}</span></button>
+                <button type="button" className="btn btn-ghost btn-sm" disabled={!visiveis.length} onClick={exportar}>Exportar lista</button>
               </div>
               {sit === "em_analise" && dados.pode_analisar && (
                 <div className="ft-seg ao-quem" role="group" aria-label="De quem">
@@ -239,7 +247,7 @@ export default function AnaliseOs({ acesso }) {
                   <button type="button" className="btn btn-ghost btn-sm ao-voltar" onClick={() => setSel(null)}>← Voltar à fila</button>
                   <AnaliseOsFicha o={atual} eu={dados.eu} pode={dados.pode_analisar} manual={!ixc.configurado} horarios={ixc.horarios}
                     vizinhas={aberta(atual) && atual.conexao ? (abertas.get(atual.ftth_chave)?.length || 1) - 1 : 0} agir={agir} guardar={guardar} confirm={confirm} showToast={showToast}
-                    onVerCaixa={() => { setMesmo(true); setSit(""); setDia(""); setRegiao(""); setBusca(""); setSel(null); }} />
+                    onVerCaixa={() => { setMesmo(true); setFaltou(false); setSit(""); setDia(""); setRegiao(""); setBusca(""); setSel(null); }} />
                 </>
               ) : <div className="card"><div className="empty">Escolha uma O.S. na lista para ver os dados e fazer a análise.</div></div>}
             </div>

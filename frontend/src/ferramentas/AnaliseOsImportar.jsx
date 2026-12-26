@@ -12,7 +12,7 @@ const ler = (f) => new Promise((ok, falha) => {
 });
 
 /** Relatórios baixados do IXC: mostra a prévia e só grava quando a pessoa confirma. O arquivo não fica guardado. */
-export default function AnaliseOsImportar({ recebidos, showToast, onFechar, onGravou }) {
+export default function AnaliseOsImportar({ recebidos, podeScript, showToast, onFechar, onGravou }) {
   const [arquivos, setArquivos] = useState([]);
   const [previa, setPrevia] = useState(null);
   const [erro, setErro] = useState("");
@@ -23,7 +23,7 @@ export default function AnaliseOsImportar({ recebidos, showToast, onFechar, onGr
     setIndo(true);
     setErro("");
     try {
-      const r = await api.post("/ferramentas/analise-os/importar", { arquivos: lista, gravar });
+      const r = await api.post("/ferramentas/analise-os/importar", { arquivos: lista, gravar, pelo_script: !!recebidos && lista === recebidos.arquivos });
       if (gravar) { showToast(r.total ? `${r.total} O.S. atualizadas. Os arquivos foram descartados.` : "Conferência registrada. Nada novo para gravar."); onGravou(); return; }
       setPrevia(r);
     } catch (e) { setErro(e.message); if (!gravar) { setPrevia(null); setArquivos([]); } }
@@ -57,14 +57,14 @@ export default function AnaliseOsImportar({ recebidos, showToast, onFechar, onGr
         <span className="pp-dica">PDF do relatório Detalhado (textos) e lista de O.S. em CSV ou XLSX (diagnósticos). Pode ser um só ou os dois.</span>
         <span className="pp-dica">Os arquivos são lidos e descartados. Nada é gravado antes de você confirmar.</span>
       </label>
-      <details className="ao-atalho"><summary>Buscar no IXC com um clique, sem baixar arquivo</summary>
+      {podeScript && <details className="ao-atalho"><summary>Buscar no IXC com um clique, sem baixar arquivo</summary>
         <ol>
           <li>Uma vez só: mostre a barra de favoritos (Ctrl+Shift+B) e <b>arraste este botão para ela</b>: <a ref={favorito} className="btn btn-primary btn-sm" draggable onClick={(e) => { e.preventDefault(); showToast("Não clique: arraste para a barra de favoritos."); }}>Enviar O.S.</a></li>
           <li>Se não der para arrastar, <button type="button" className="ft-link" onClick={copiar}>copie o atalho</button> e cole no endereço de um favorito novo.</li>
           <li>No dia a dia: clique em <b>Buscar no IXC</b>, no alto desta tela, e lá no favorito "Enviar O.S.". A prévia abre aqui, e só grava quando você confirmar.</li>
         </ol>
-        <p className="pp-dica">Usa o filtro salvo "Retorno técnico" ou, se não existir, "OS Finalizadas". Busca só o que falta desde a última importação. Para ficar mais rápido, salve em Atendimentos um filtro "ID Atendimentos" com Assunto contendo "ST -" e Criado em = esta semana. Se este atalho mudar numa atualização, apague o favorito antigo e arraste de novo.</p>
-      </details>
+        <p className="pp-dica">Usa o filtro salvo "Retorno técnico" ou, se não existir, "OS Finalizadas". Busca só o que falta desde a última importação. Para ficar mais rápido, salve em Atendimentos um filtro "ID Atendimentos" com Assunto contendo "ST -" e Criado em = esta semana. Só o seu usuário vê e consegue usar esta busca. Se este atalho mudar numa atualização, apague o favorito antigo e arraste de novo.</p>
+      </details>}
       <ErrorBox error={erro} />
       {previa && (
         <>

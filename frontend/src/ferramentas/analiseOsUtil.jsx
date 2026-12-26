@@ -33,12 +33,34 @@ export function resumoAbertura(texto) {
   return parte.replace(/={4,}/g, " ").replace(/PROCEDIMENTOS\s+REALIZADOS\s*:/i, "· Procedimentos:").replace(/\s+/g, " ").trim() || t;
 }
 
-/** Blocos do modelo de abertura que ficaram vazios ("DESCRIÇÃO PROBLEMA:", "PROCEDIMENTOS REALIZADOS:"). */
-export function blocosVazios(texto) {
-  if (!texto) return [];
-  return [["Descrição do problema", /DESCRI[CÇ][AÃ]O\s+(?:DO\s+)?PROBLEMA\s*:/i], ["Procedimentos realizados", /PROCEDIMENTOS\s+REALIZADOS\s*:/i]].filter(([, re]) => {
-    const m = re.exec(texto);
-    if (!m) return true;
-    return texto.slice(m.index + m[0].length).split(/={4,}|\n\s*(?:PROCEDIMENTOS|AN[AÁ]LISE|AGENDAMENTO)/i)[0].trim().length < 5;
-  }).map(([nome]) => nome);
+/** Pré-análise automática: "falta" sai de um POP; "confira" é contradição, nota do POP ou campo em branco. */
+export const incompleta = (o) => o.pre?.nivel === "falta";
+export const NIVEL = { falta: "Falta informação", completa: "Completa", sem_texto: "Sem descrição do IXC", sem_regra: "Sem regra para este motivo" };
+
+export function PreAnalise({ o }) {
+  const p = o.pre;
+  if (!p || p.nivel === "sem_texto" || (p.nivel === "sem_regra" && !p.confira.length)) return null;
+  const lista = (itens) => <ul>{itens.map((i) => <li key={i.id}>{i.texto} <small>{i.pop}</small></li>)}</ul>;
+  return (
+    <div className={`ao-pre${p.falta.length ? " falta" : ""}`}>
+      <b>Pré-análise automática: {p.falta.length ? `não encontrei ${p.falta.length} ${p.falta.length > 1 ? "informações" : "informação"} no texto` : p.nivel === "sem_regra" ? "sem regra para este motivo" : "tem o que o procedimento pede"}</b>
+      {p.falta.length > 0 && lista(p.falta)}
+      {p.confira.length > 0 && <><b>Confira</b>{lista(p.confira)}</>}
+      <p className="pp-dica">Só verifica se o assunto foi anotado, não se está certo. A resposta é sua.</p>
+    </div>
+  );
+}
+
+/** Colunas da pré-análise nas planilhas exportadas. */
+export const COLUNAS_PRE = ["Pré-análise", "O que faltou", "Confira", "Procedimento"];
+export const celulasPre = ({ pre: p }) => (p ? [NIVEL[p.nivel], p.falta.map((i) => i.texto).join("; "), p.confira.map((i) => i.texto).join("; "), [...new Set(p.falta.map((i) => i.pop))].join("; ")] : ["", "", "", ""]);
+
+export function baixarCsv(nome, cabecalho, linhas) {
+  const cel = (v) => { const t = String(v ?? ""); return `"${(/^[=+\-@\t\r]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`; };
+  const url = URL.createObjectURL(new Blob([`\ufeff${[cabecalho, ...linhas].map((l) => l.map(cel).join(";")).join("\r\n")}`], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${nome}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
