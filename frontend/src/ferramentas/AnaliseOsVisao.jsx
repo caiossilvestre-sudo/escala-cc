@@ -215,7 +215,7 @@ export default function AnaliseOsVisao({ abrirNaFila }) {
     feitas.forEach((o) => pessoa(o.analista || SEM).feitas.push(o));
     d.contatos.forEach((x) => { if (ids.has(x.os_id) || !Object.values(filtro).some(Boolean)) pessoa(x.por || SEM).contatos += 1; });
     return {
-      os, opcoes, lidas, faltas: [...faltas.values()].sort((a, b) => b.os.length - a.os.length), incompletas: pend.filter(incompleta), baixadas, feitas, mantidas, resolvidas,
+      os, opcoes, lidas, comErro: os.filter((o) => o.pre?.escrita.length), semTeste: lidas.filter((o) => o.pre.tecnico?.nota === "nao"), faltas: [...faltas.values()].sort((a, b) => b.os.length - a.os.length), incompletas: pend.filter(incompleta), baixadas, feitas, mantidas, resolvidas,
       hoje: pend.filter((o) => o.data_visita <= d.hoje), amanha: pend.filter((o) => o.data_visita === amanha),
       contato: os.filter((o) => o.contato_pendente), agenda: os.filter((o) => o.falta_agenda), reagendar: os.filter((o) => o.reagendar),
       paradas: os.filter((o) => o.situacao === "em_analise" && o.encerrada_cop),
@@ -282,9 +282,11 @@ export default function AnaliseOsVisao({ abrirNaFila }) {
             <Quadro titulo="O que o técnico encontrou" dica="Diagnósticos do IXC, agrupados">
               {!c.grupos.length ? <div className="empty">Nenhum diagnóstico no período.</div> : c.grupos.map((g) => <Barra key={g.nome} nome={g.nome} n={g.n} max={maxGrupo} cor={g.nome === "Normalizado" ? "" : "neutra"} onClick={() => abrir(`Diagnóstico: ${g.nome}`, g.os)} />)}
             </Quadro>
-            <Quadro titulo="O que mais falta na abertura" dica={`Pré-análise automática de ${c.lidas.length} O.S. do período e da fila, pelos procedimentos`}>
+            <Quadro titulo="O que mais falta na abertura" dica={`Pré-análise automática de ${c.lidas.length} O.S. do período e da fila: procedimentos e visão do técnico`}>
               {!c.faltas.length ? <div className="empty">{c.lidas.length ? "Nada faltando." : "Nenhuma descrição do IXC no período."}</div> : c.faltas.slice(0, 9).map((f) => <Barra key={f.nome} nome={f.nome} n={f.os.length} max={c.faltas[0].os.length} onClick={() => abrir(`Faltou: ${f.nome}`, f.os)} />)}
               {c.lidas.length > 0 && <button type="button" className="av-linha" onClick={() => abrir("Abertura completa na pré-análise", c.lidas.filter((o) => !incompleta(o)))}><span>Completas</span><b>{c.lidas.filter((o) => !incompleta(o)).length} de {c.lidas.length}</b></button>}
+              {c.lidas.length > 0 && <button type="button" className="av-linha junta" onClick={() => abrir("O técnico não consegue testar nada", c.semTeste)}><span>O técnico não consegue testar nada</span><b>{c.semTeste.length}</b></button>}
+              {c.lidas.length > 0 && <button type="button" className="av-linha junta" onClick={() => abrir("Com erro de escrita", c.comErro)}><span>Com erro de escrita</span><b>{c.comErro.length}</b></button>}
             </Quadro>
             <Quadro titulo="Por quem abriu" dica="Normalizadas, incorretas (analista) e com informação faltando (pré-análise)"><QuemAbriu baixadas={c.baixadas} abrir={abrir} /></Quadro>
             <Quadro titulo="Produção da equipe" dica="Análises concluídas e contatos com o cliente">

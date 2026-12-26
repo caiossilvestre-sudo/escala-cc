@@ -32,21 +32,28 @@ Em qualquer tela com o botão **Permissões** (admin): colunas **Análise de O.S
 - Assumir, concluir, contato, reabrir, massiva e textos colados ficam no `audit_log`.
 
 ## Pré-análise automática (`pre_analise.py`)
-Lê a descrição do atendente e aponta o que o procedimento pede e não aparece no texto. É feita por regras fixas no próprio servidor (sem IA, nada sai dele), não grava nada e não responde pelo analista. Só confere se o assunto foi **anotado**, não se é verdade.
+Lê a descrição do atendente como se fosse o técnico: com o que está escrito, dá para testar algo? Aponta o que falta e por quê, contradições e erros de escrita. São regras fixas no próprio servidor (sem IA, nada sai dele); não grava nada e não responde pelo analista. Só confere se o assunto foi **anotado**, não se é verdade.
 
-| Motivo | Falta se não tiver | Fonte |
-|---|---|---|
-| Todos | o que o cliente relatou; o que foi feito (se o modelo foi usado) | campo Descrição da O.S. nos POPs |
-| LED LOS | Reports; sinal na ONU (cabos: só "confira") | PG-ST141 p. 4 e 7 |
-| Sem acesso à Internet | Reports; luzes; cabos; login; sinal na ONU | PG-ST141 p. 4, 6 e 7 |
-| Sinal atenuado | valor em dBm; só o cliente ou a CTO toda | PG-ST144 p. 4, PG-ST141 p. 9 |
-| Lentidão | Wi-Fi/cabo e aparelhos; sinal na ONU | PG-ST144 p. 3 e 4 |
-| Quedas | Wi-Fi/cabo e aparelhos; login/desconexão | PG-ST143 p. 6 |
-| Life Guard sem imagem | fonte ou switch PoE; cabos | PG-ST076 p. 14 |
-| TV | sinal na ONU; reinício do STB | PG-ST151 p. 2 |
+Cada item mostra a origem: um **POP**, **regra do suporte** (pedido do Caio em 26/12) ou **visão do técnico** (bom senso de campo, não está em POP).
 
+| Motivo | Falta se não tiver |
+|---|---|
+| Todos | o que o cliente relatou; o que foi feito (se o modelo foi usado) |
+| Life Guard e câmera | **IP; MAC** (regra do suporte); qual câmera; se aparece no roteador ou no ping; PoE; cabos |
+| Alarme e sensor | **nome ou número; localização** (regra do suporte); a falha. O.S. da central não cobra sensor |
+| LED LOS | Reports; sinal na ONU |
+| Sem acesso à Internet | Reports; luzes; cabos; login; sinal na ONU |
+| Sinal atenuado | valor em dBm; só o cliente ou a CTO toda |
+| Lentidão e Wi-Fi | onde e em quais aparelhos; velocidade medida; sinal na ONU |
+| Quedas | onde e em quais aparelhos; login/desconexão; horário ou frequência |
+| TV / controle | sinal, reinício do STB, canais e TVs / pilhas, o que o controle faz |
+| Substituição | marca e modelo; teste que mostrou o defeito |
+| Telefonia / Life Celular | número, sentido da falha, registro / número, aparelho, chip testado |
+
+- **Escrita** (`ESCRITA`): concordância e grafia mais comuns, com o trecho. Não pega tudo e não conta como informação faltando.
+- **Confira** também avisa: motivo LED LOS com equipamento apagado (parece energia) e senha escrita na O.S.
 - Motivo fora da tabela aparece como "Sem regra" (se nada geral faltar) e não entra na conta.
-- "Confira" não conta como incompleta: sinal anotado bom com motivo de sinal ruim, reincidência não marcada.
+- "Confira" não conta como incompleta: sinal anotado bom com motivo de sinal ruim, desde quando ocorre, cabos no LED LOS, reincidência não marcada.
 - Alarme do monitoramento (PRTG, ticket, CCO) não é cobrado de luz, cabo e tomada: não havia cliente na linha.
 - Para mudar, edite `REGRAS`; vale na hora também para as O.S. antigas. Os POPs do N1 não estavam no sistema quando isto foi feito.
 

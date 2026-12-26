@@ -39,21 +39,24 @@ export const NIVEL = { falta: "Falta informação", completa: "Completa", sem_te
 
 export function PreAnalise({ o }) {
   const p = o.pre;
-  if (!p || p.nivel === "sem_texto" || (p.nivel === "sem_regra" && !p.confira.length)) return null;
-  const lista = (itens) => <ul>{itens.map((i) => <li key={i.id}>{i.texto} <small>{i.pop}</small></li>)}</ul>;
+  if (!p || p.nivel === "sem_texto" || (p.nivel === "sem_regra" && !p.confira.length && !p.escrita.length)) return null;
+  const lista = (itens) => <ul>{itens.map((i) => <li key={i.id}>{i.texto}{i.porque && <span className="ao-porque">: {i.porque}</span>} <small>{i.pop}</small></li>)}</ul>;
+  const t = p.tecnico;
   return (
     <div className={`ao-pre${p.falta.length ? " falta" : ""}`}>
       <b>Pré-análise automática: {p.falta.length ? `não encontrei ${p.falta.length} ${p.falta.length > 1 ? "informações" : "informação"} no texto` : p.nivel === "sem_regra" ? "sem regra para este motivo" : "tem o que o procedimento pede"}</b>
-      {p.falta.length > 0 && lista(p.falta)}
+      {t && <p className="ao-visao"><span className={`pill ${{ sim: "aprovada", parte: "pendente", nao: "rejeitada" }[t.nota]}`}>Visão do técnico: {t.titulo}</span> {t.texto}</p>}
+      {p.falta.length > 0 && <><b>Falta</b>{lista(p.falta)}</>}
       {p.confira.length > 0 && <><b>Confira</b>{lista(p.confira)}</>}
-      <p className="pp-dica">Só verifica se o assunto foi anotado, não se está certo. A resposta é sua.</p>
+      {p.escrita.length > 0 && <><b>Escrita</b><ul>{p.escrita.map((e) => <li key={e.id}>"{e.trecho}" <small>{e.dica}</small></li>)}</ul></>}
+      <p className="pp-dica">Só verifica se o assunto foi anotado, não se está certo. A revisão de escrita pega os erros mais comuns, não todos. A resposta é sua.</p>
     </div>
   );
 }
 
 /** Colunas da pré-análise nas planilhas exportadas. */
-export const COLUNAS_PRE = ["Pré-análise", "O que faltou", "Confira", "Procedimento"];
-export const celulasPre = ({ pre: p }) => (p ? [NIVEL[p.nivel], p.falta.map((i) => i.texto).join("; "), p.confira.map((i) => i.texto).join("; "), [...new Set(p.falta.map((i) => i.pop))].join("; ")] : ["", "", "", ""]);
+export const COLUNAS_PRE = ["Pré-análise", "O que faltou", "Confira", "Origem da regra", "Visão do técnico", "Escrita"];
+export const celulasPre = ({ pre: p }) => (p ? [NIVEL[p.nivel], p.falta.map((i) => i.texto).join("; "), p.confira.map((i) => i.texto).join("; "), [...new Set(p.falta.map((i) => i.pop))].join("; "), p.tecnico ? `${p.tecnico.titulo}. ${p.tecnico.texto}`.trim() : "", p.escrita.map((e) => `"${e.trecho}": ${e.dica}`).join("; ")] : ["", "", "", "", "", ""]);
 
 export function baixarCsv(nome, cabecalho, linhas) {
   const cel = (v) => { const t = String(v ?? ""); return `"${(/^[=+\-@\t\r]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`; };

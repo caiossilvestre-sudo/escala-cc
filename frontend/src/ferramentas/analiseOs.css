@@ -80,3 +80,5 @@
 .ao-pre.falta { border-left-color: var(--primary); }
 .ao-pre ul { margin: 4px 0 8px; padding-left: 18px; } .ao-pre li { margin: 2px 0; } .ao-pre small { color: var(--text-muted); }
 .ao-pre .pp-dica { margin: 4px 0 0; }
+.ao-porque { color: var(--text-muted); } .ao-visao { margin: 6px 0 8px; line-height: 1.7; }
+.av-linha.junta { margin-top: 0; }
