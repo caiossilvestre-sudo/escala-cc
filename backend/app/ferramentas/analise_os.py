@@ -98,13 +98,34 @@ def sem_intervencao(diagnostico: str | None) -> bool:
 
 
 def categoria_retorno(diagnostico: str | None) -> str:
-    """sem_intervencao | sem_execucao | sem_diagnostico | com_intervencao"""
+    """sem_intervencao | sem_execucao | auditoria | sem_diagnostico | com_intervencao"""
     p = plano(diagnostico)
     if not p:
         return "sem_diagnostico"
     if _SEM_INTERVENCAO.search(p):
         return "sem_intervencao"
+    if "AUDITORIA" in p:
+        return "auditoria"
     return "sem_execucao" if re.search(r"^SEM EXECU|\bAUSENTE\b", p) else "com_intervencao"
+
+
+def sem_ir(diagnostico: str | None) -> bool:
+    """Encerrada sem o técnico ir ao local ("SEM EXECUÇÃO - ..."). Cliente ausente não entra: ele foi."""
+    p = plano(diagnostico)
+    return p.startswith("SEM EXECU") and "AUSENTE" not in p
+
+
+_GRUPOS = [(n, re.compile(r)) for n, r in (
+    ("Auditoria", r"AUDITORIA"), ("Normalizado", r"NORMALIZ|SEM INTERVEN|IMPRODUTIV"), ("Cliente ausente", r"AUSENTE"), ("Sem execução", r"^SEM EXECU"),
+    ("Life Guard", r"LIFE ?GUARD|CAMERA"), ("Alarme", r"ALARME|SENSOR"), ("TV", r"\bSTB\b|\bTV\b|LIFE ?PLAY|CONTROLE REMOTO"),
+    ("Cabo externo", r"FIBRA EXTERN|CABO.*EXTERNO"), ("Cabo interno", r"FIBRA INTERN|CABO.*INTERNO"), ("Conector", r"CONECTOR"),
+    ("CTO / emenda", r"\bCTO\b|EMENDA|\bSPL\b"), ("Cabo de rede", r"CABO DE REDE"), ("Roteador", r"ROTEADOR|WI-?FI"), ("ONU", r"\bONU\b"), ("Fonte / energia", r"FONTE|NOBREAK|ENERGIA|TOMADA"))]
+
+
+def grupo_diagnostico(diagnostico: str | None) -> str | None:
+    """Junta os diagnósticos parecidos do IXC ("CONECTOR MECÂNICO R.I", "R.E"...)."""
+    p = plano(diagnostico)
+    return next((n for n, r in _GRUPOS if r.search(p)), "Outros") if p else None
 
 
 def baixada_ixc(o) -> str | None:

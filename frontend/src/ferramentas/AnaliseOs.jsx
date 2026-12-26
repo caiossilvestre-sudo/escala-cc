@@ -4,7 +4,8 @@ import { TopBar, Spinner, ErrorBox, Toast, ConfirmModal } from "../components/UI
 import { useToast, useConfirm } from "../lib/hooks";
 import { dataHora } from "./util";
 import AnaliseOsFicha from "./AnaliseOsFicha";
-import { AnaliseOsPainel, AnaliseOsRetorno } from "./AnaliseOsPainel";
+import { AnaliseOsRetorno } from "./AnaliseOsPainel";
+import AnaliseOsVisao from "./AnaliseOsVisao";
 import { Quem, Situacao, aberta, dataBR, resumoAbertura } from "./analiseOsUtil";
 import { IXC } from "./coletorIxc";
 import Permissoes from "./Permissoes";
@@ -152,6 +153,9 @@ export default function AnaliseOs({ acesso }) {
     </button>
   );
 
+  // vindo do painel: mostra a O.S. na fila, sem filtro que a esconda
+  const abrirNaFila = (os_id) => { setAba("fila"); setSit(""); setTipo(""); setRegiao(""); setDia(""); setBusca(os_id); setMesmo(false); setSel(os_id); };
+
   const ixc = dados?.ixc;
   const situacaoIxc = ixc && (!ixc.configurado ? (ixc.importacao ? `IXC importado em ${dataHora(ixc.importacao.em)} por ${ixc.importacao.por}` : "IXC: ainda não importado") : `IXC às ${ixc.horarios.join(" e ")}${ixc.ultima ? ` · última ${dataHora(ixc.ultima.em)}${ixc.ultima.ok ? "" : " com erro"}` : ""}`);
 
@@ -181,7 +185,7 @@ export default function AnaliseOs({ acesso }) {
           </div>
         </div>
 
-        {aba === "painel" && <AnaliseOsPainel />}
+        {aba === "painel" && <AnaliseOsVisao abrirNaFila={abrirNaFila} />}
         {aba === "retorno" && <AnaliseOsRetorno recebidos={recebidos} aoUsar={() => setRecebidos(null)} showToast={showToast} aoImportar={() => carregar()} />}
         {aba === "fila" && (!dados ? (!erro && <Spinner />) : (
           <div className={`ao-dois${atual ? " aberta" : ""}`}>

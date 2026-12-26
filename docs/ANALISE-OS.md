@@ -25,6 +25,7 @@ Em qualquer tela com o botão **Permissões** (admin): colunas **Análise de O.S
 - O contato só é pedido se o cliente normalizou ou se houver dúvida (normalizou ou massiva).
 - **Falta contato** (madrugada): a O.S. validada fica nesse filtro até alguém ligar, mesmo depois da data da visita. Quem liga registra o resultado no próprio nome; a análise continua no nome de quem fez. "Não atendeu" anota a tentativa e mantém pendente. Só conta como visita evitada depois do contato.
 - Se no contato o cliente ainda tiver problema (ou quiser a visita) e a O.S. já tiver saído da agenda, aparece "Reagendar com o COP" por até 7 dias.
+- **Painel** (`AnaliseOsVisao.jsx`): `/painel` devolve uma linha leve por O.S. e a tela filtra e soma; todo número ou barra abre a lista das O.S. "Visita evitada" só é confirmada quando o IXC mostra a O.S. encerrada sem o técnico ir ("SEM EXECUÇÃO - ..."). "Auditoria" é grupo próprio.
 - Com **texto do técnico e diagnóstico**, a O.S. vale como **Executada** (ou "Baixada sem execução", se o diagnóstico for sem execução/ausente) mesmo que a planilha ainda não diga: sai das pendentes e dos avisos.
 - "Resolvida sem visita" **não altera a planilha**. Enquanto ela não disser "Normalizada", o sistema avisa que falta marcar.
 - "Sem intervenção" = diagnóstico do técnico com NORMALIZ…, SEM INTERVEN… ou IMPRODUTIV… (`_SEM_INTERVENCAO` em `analise_os.py`).

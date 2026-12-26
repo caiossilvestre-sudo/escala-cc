@@ -12,7 +12,6 @@ Toda ação fica no audit_log.
 import base64
 import binascii
 import json
-from collections import Counter
 from datetime import date, datetime, timedelta
 from typing import Literal
 
@@ -93,11 +92,6 @@ def precisa_contato(o) -> bool:
 def contato_pendente(o) -> bool:
     """Validada e resolvida sem visita, mas ninguém falou com o cliente ainda."""
     return o.situacao == "concluida" and o.resultado == "sem_visita" and o.contato == "pendente"
-
-
-def evitada(o) -> bool:
-    """Só conta como visita evitada depois que o cliente confirma."""
-    return o.resultado == "sem_visita" and o.contato != "pendente"
 
 
 def falta_agenda(o) -> bool:
@@ -455,54 +449,50 @@ def retorno(dias: int = Query(30, ge=1, le=365), so_sem: bool = False, db: Sessi
 
 
 @router.get("/painel")
-def painel(dias: int = Query(7, ge=1, le=365), db: Session = Depends(get_db), user: Colaborador = Depends(VER)):
-    ini = A.hoje() - timedelta(days=dias - 1)
+def painel(dias: int = Query(7, ge=1, le=366), ini: date | None = None, fim: date | None = None,
+           db: Session = Depends(get_db), user: Colaborador = Depends(VER)):
+    """Uma linha leve por O.S. do período ou da fila; a tela filtra e soma, por isso cada
+    clique responde na hora. Período: baixa no IXC ou conclusão da análise."""
+    fim = fim or A.hoje()
+    ini = ini or fim - timedelta(days=dias - 1)
+    if ini > fim or (fim - ini).days > 366:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Período inválido. Use até um ano, com o início antes do fim.")
     # concluida_em é gravada em UTC; o corte e o agrupamento são no dia de São Paulo
-    corte = datetime.combine(ini, datetime.min.time()) + timedelta(hours=3)
-    feitas = db.query(FtOsAnalise).filter(FtOsAnalise.situacao == "concluida", FtOsAnalise.concluida_em >= corte).all()
-    baixadas = db.query(FtOsAnalise).filter(FtOsAnalise.baixada_em >= ini, or_(FtOsAnalise.tec_desc.isnot(None), FtOsAnalise.tec_diag.isnot(None))).all()
-    sem = [o for o in baixadas if A.sem_intervencao(o.tec_diag)]
-    fila_ = _da_fila(db, A.atualizar_agenda(db)["ids"])
-    ligacoes = db.query(FtOsContato).filter(FtOsContato.criado_em >= corte).all()
-    cs, cs_fila = _contatos(db, feitas), _contatos(db, fila_)
-    nomes = _nomes(db, feitas, {**cs, "": ligacoes})
+    de = datetime.combine(ini, datetime.min.time()) + timedelta(hours=3)
+    ate = datetime.combine(fim + timedelta(days=1), datetime.min.time()) + timedelta(hours=3)
+    na_fila = {o.os_id: o for o in _da_fila(db, A.atualizar_agenda(db)["ids"])}
+    do_periodo = db.query(FtOsAnalise).filter(or_(
+        and_(FtOsAnalise.situacao == "concluida", FtOsAnalise.concluida_em >= de, FtOsAnalise.concluida_em < ate),
+        and_(FtOsAnalise.baixada_em >= ini, FtOsAnalise.baixada_em <= fim))).all()
+    todas = list({**na_fila, **{o.os_id: o for o in do_periodo}}.values())
+    ligacoes = db.query(FtOsContato).filter(FtOsContato.criado_em >= de, FtOsContato.criado_em < ate).all()
+    cs = _contatos(db, todas)
+    nomes = _nomes(db, todas, {**cs, "": ligacoes})
 
-    def insatisfeito(o):
-        c = next((c for c in reversed(cs.get(o.os_id, [])) if c.resultado == "insatisfeito"), None)
-        return {"os_id": o.os_id, "cliente": o.cliente, "nomenclatura": o.nomenclatura, "observacao": c.observacao if c else o.observacao,
-                "analista": nomes.get(o.analista_id), "contato_por": nomes.get(c.colaborador_id) if c else None, "dia": dia(o)}
+    def linha(o) -> dict:
+        contatos = cs.get(o.os_id, [])
+        concluida = (o.concluida_em - timedelta(hours=3)).date() if o.situacao == "concluida" and o.concluida_em else None
+        baixada = o.baixada_em if o.baixada_em and ini <= o.baixada_em <= fim and (o.tec_desc or o.tec_diag) else None
+        insatisfeito = next((c for c in reversed(contatos) if c.resultado == "insatisfeito"), None)
+        return {
+            "os_id": o.os_id, "cliente": o.cliente, "regiao": o.regiao, "motivo": o.abertura_motivo or o.nomenclatura, "st": A.e_suporte(o.nomenclatura),
+            "quem_abriu": o.abertura_por, "analista": nomes.get(o.analista_id), "situacao": o.situacao, "resultado": o.resultado,
+            "incorreta": o.preenchimento == "nao", "data_visita": o.data_visita, "na_fila": o.os_id in na_fila, "encerrada_cop": A.encerrada(o),
+            # só valem no período escolhido
+            "concluida": concluida if concluida and ini <= concluida <= fim else None, "baixada": baixada,
+            "categoria": A.categoria_retorno(o.tec_diag) if baixada else None, "sem_ir": bool(baixada) and A.sem_ir(o.tec_diag),
+            "grupo": A.grupo_diagnostico(o.tec_diag) if baixada else None, "tec_diag": o.tec_diag, "tec_por": o.tec_por,
+            "falta_agenda": falta_agenda(o), "contato_pendente": contato_pendente(o), "reagendar": reagendar(o, contatos),
+            "observacao": (insatisfeito.observacao if insatisfeito else o.observacao) if o.resultado == "manter_insatisfeito" else None,
+            "contato_por": next((nomes.get(c.colaborador_id) for c in reversed(contatos) if c.resultado != "sem_contato"), None),
+        }
+    return {"ini": ini, "fim": fim, "hoje": A.hoje(), "importacao": ultima_importacao(db), "os": [linha(o) for o in todas],
+            "contatos": [{"os_id": c.os_id, "por": nomes.get(c.colaborador_id)} for c in ligacoes]}
 
-    def dia(o) -> date:
-        return (o.concluida_em - timedelta(hours=3)).date()
 
-    def contar(itens, f):
-        return [{"nome": k, "qtd": n} for k, n in Counter(f(o) or "Não informado" for o in itens).most_common(8)]
-
-    por_dia = [{"dia": ini + timedelta(days=i), "total": 0, "evitadas": 0} for i in range(dias)] if dias <= 31 else []
-    for o in feitas:
-        i = (dia(o) - ini).days
-        if 0 <= i < len(por_dia):
-            por_dia[i]["total"] += 1
-            por_dia[i]["evitadas"] += evitada(o)
-    return {
-        "dias": dias,
-        "evitadas": sum(evitada(o) for o in feitas),
-        "analisadas": len(feitas),
-        "contato_pendente": sum(contato_pendente(o) for o in fila_),
-        "reagendar": sum(reagendar(o, cs_fila.get(o.os_id, [])) for o in fila_),
-        "por_contato": contar(ligacoes, lambda c: nomes.get(c.colaborador_id)),
-        "insatisfeitos": [insatisfeito(o) for o in sorted(feitas, key=lambda o: o.concluida_em, reverse=True) if o.resultado == "manter_insatisfeito"],
-        "incorretas": sum(o.preenchimento == "nao" for o in feitas),
-        "pendentes": sum(o.situacao == "pendente" and not A.encerrada(o) for o in fila_),
-        "falta_agenda": sum(falta_agenda(o) for o in fila_),
-        "baixadas": len(baixadas), "sem_intervencao": len(sem),
-        "importacao": ultima_importacao(db),
-        "retornos": [{"nome": n, "qtd": sum(A.categoria_retorno(o.tec_diag) == k for o in baixadas)} for k, n in
-                     (("com_intervencao", "Com intervenção"), ("sem_intervencao", "Sem intervenção"), ("sem_execucao", "Sem execução"), ("sem_diagnostico", "Sem diagnóstico"))],
-        "por_dia": por_dia,
-        "resultados": [{"nome": "Resolvida, falta contato", "qtd": sum(contato_pendente(o) for o in feitas)}]
-                      + [{"nome": v, "qtd": sum(o.resultado == k and not contato_pendente(o) for o in feitas)} for k, v in RESULTADOS.items()],
-        "sem_por_motivo": contar(sem, lambda o: o.abertura_motivo or o.nomenclatura),
-        "sem_por_quem_abriu": contar(sem, lambda o: o.abertura_por),
-        "por_analista": contar(feitas, lambda o: nomes.get(o.analista_id)),
-    }
+@router.get("/os/{os_id}")
+def detalhe(os_id: str, db: Session = Depends(get_db), user: Colaborador = Depends(VER)):
+    o = db.query(FtOsAnalise).filter(FtOsAnalise.os_id == os_id).first()
+    if not o:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "O.S. não encontrada.")
+    return _um(db, o)

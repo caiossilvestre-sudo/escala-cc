@@ -7,6 +7,7 @@ import { CONTATO, Quem, Situacao, dataBR, resumoAbertura } from "./analiseOsUtil
 
 const PERIODOS = [[1, "Hoje"], [7, "7 dias"], [30, "30 dias"], [90, "90 dias"]];
 
+/** Aba Retorno do técnico. O painel fica em AnaliseOsVisao.jsx. */
 function Periodo({ dias, setDias }) {
   return (
     <div className="ft-seg" role="group" aria-label="Período">
@@ -27,61 +28,8 @@ function useDados(caminho) {
   return [dados, erro];
 }
 
-function Barras({ itens, vazio = "Nada no período." }) {
-  const max = Math.max(1, ...itens.map((i) => i.qtd));
-  if (!itens.some((i) => i.qtd)) return <div className="empty">{vazio}</div>;
-  return itens.map((i) => (
-    <div className="ao-barra" key={i.nome}><span title={i.nome}>{i.nome.replace(/^ST - /, "")}</span><i><u style={{ width: `${((i.destaque ?? i.qtd) / max) * 100}%` }} />{i.destaque !== undefined && <s style={{ width: `${((i.qtd - i.destaque) / max) * 100}%` }} />}</i><b className="mono">{i.qtd}</b></div>
-  ));
-}
-
-export function AnaliseOsPainel() {
-  const [dias, setDias] = useState(7);
-  const [d, erro] = useDados(`/ferramentas/analise-os/painel?dias=${dias}`);
-  const Numero = ({ n, rotulo, cor }) => <div className="card stat"><div className="num" style={{ color: cor }}>{n}</div><div className="label">{rotulo}</div></div>;
-  return (
-    <>
-      <div style={{ marginBottom: 12 }}><Periodo dias={dias} setDias={setDias} /></div>
-      <ErrorBox error={erro} />
-      {!d ? (!erro && <Spinner />) : (
-        <>
-          {d.falta_agenda > 0 && <div className="warn-box">{d.falta_agenda} O.S. resolvida(s) sem visita ainda não está(ão) como "Normalizada" na agenda. Avise o COP.</div>}
-          {d.reagendar > 0 && <div className="warn-box">{d.reagendar} O.S. já saiu/saíram da agenda, mas o cliente precisa do técnico. Peça ao COP para reagendar.</div>}
-          {d.importacao?.atrasada && <div className="warn-box">Ninguém importou os relatórios do IXC desde {dataHora(d.importacao.em)}. Importe em Retorno do técnico.</div>}
-          <div className="pp-stats">
-            <Numero n={d.evitadas} rotulo="visitas evitadas" cor="var(--primary-ink)" />
-            <Numero n={d.analisadas} rotulo="O.S. analisadas" />
-            <Numero n={d.pendentes} rotulo="pendentes agora" cor={d.pendentes ? "var(--pendente)" : undefined} />
-            <Numero n={d.contato_pendente} rotulo="faltam contato com o cliente" cor={d.contato_pendente ? "var(--pendente)" : undefined} />
-            <Numero n={d.incorretas} rotulo="aberturas incorretas" />
-            <Numero n={d.baixadas ? `${d.sem_intervencao} de ${d.baixadas}` : "—"} rotulo="visitas sem intervenção" cor={d.sem_intervencao ? "var(--danger)" : undefined} />
-          </div>
-          <div className="ao-paineis">
-            {dias > 1 && d.por_dia.length > 0 && (
-              <div className="card"><div className="section-title">Análises por dia</div>
-                <Barras itens={d.por_dia.filter((x, i, a) => a.length <= 7 || x.total).map((x) => ({ nome: dataBR(x.dia).slice(0, 5), qtd: x.total, destaque: x.evitadas }))} vazio="Nenhuma análise no período." />
-                <div className="legend"><span className="item"><span className="sw" style={{ background: "var(--primary)" }} />Resolvidas sem visita</span><span className="item"><span className="sw" style={{ background: "#B9BEC8" }} />Demais resultados</span></div>
-              </div>
-            )}
-            <div className="card"><div className="section-title">Resultado das análises</div><Barras itens={d.resultados} vazio="Nenhuma análise no período." /></div>
-            <div className="card"><div className="section-title">Retorno das visitas</div><Barras itens={d.retornos} vazio="Nenhuma O.S. baixada no período." /></div>
-            <div className="card"><div className="section-title">Visitas sem intervenção, por motivo</div><Barras itens={d.sem_por_motivo} vazio="Nenhuma no período." /></div>
-            <div className="card"><div className="section-title">Visitas sem intervenção, por quem abriu</div><Barras itens={d.sem_por_quem_abriu} vazio="Nenhuma no período." /></div>
-            <div className="card"><div className="section-title">Visita mantida: cliente insatisfeito ({d.insatisfeitos.length})</div>
-              {!d.insatisfeitos.length ? <div className="empty">Nenhum no período.</div> : <div className="ao-insat">{d.insatisfeitos.map((i) => (
-                <div key={i.os_id}><span className="mono">{i.os_id}</span> <b>{i.cliente}</b><div>{i.observacao}</div><div className="pp-dica">{i.nomenclatura} · Análise: {i.analista}{i.contato_por && ` · Contato: ${i.contato_por}`} · {dataBR(i.dia)}</div></div>))}</div>}
-            </div>
-            <div className="card"><div className="section-title">Análises por pessoa</div><Barras itens={d.por_analista} vazio="Nenhuma análise no período." /></div>
-            <div className="card"><div className="section-title">Contatos com o cliente, por pessoa</div><Barras itens={d.por_contato} vazio="Nenhum contato no período." /></div>
-          </div>
-        </>
-      )}
-    </>
-  );
-}
-
 /** Texto longo na tabela: começa curto e abre inteiro ao clicar. */
-function TextoLongo({ curto, inteiro }) {
+export function TextoLongo({ curto, inteiro }) {
   const [aberto, setAberto] = useState(false);
   if (!inteiro) return "—";
   const tem = inteiro.trim() !== curto || curto.length > 80;
@@ -93,13 +41,13 @@ function TextoLongo({ curto, inteiro }) {
   );
 }
 
-const CATEGORIA = { com_intervencao: ["Com intervenção", "aprovada"], sem_intervencao: ["Sem intervenção", "rejeitada"], sem_execucao: ["Sem execução", "pendente"], sem_diagnostico: ["Sem diagnóstico", "ft-desc"] };
+export const CATEGORIA = { com_intervencao: ["Com intervenção", "aprovada"], sem_intervencao: ["Sem intervenção", "rejeitada"], sem_execucao: ["Sem execução", "pendente"], sem_diagnostico: ["Sem diagnóstico", "ft-desc"], auditoria: ["Auditoria", "ft-desc"] };
 
 const RESPOSTA = { sim: "Sim", nao: "Não", duvida: "Em dúvida" };
 const NO_CONTATO = { normal: "Testou, está normal", com_problema: "Ainda com problema", sem_contato: "Sem contato", pendente: "Ligar depois" };
 
 /** O que o analista respondeu e escreveu antes da visita. */
-function Analise({ o }) {
+export function Analise({ o }) {
   if (o.situacao === "pendente") return <span className="pp-dica">Não analisada</span>;
   const respostas = [["Abertura correta", RESPOSTA[o.preenchimento]], ["Normalizou", RESPOSTA[o.normalizou]], ["Massiva", RESPOSTA[o.massiva]], ["Contato", NO_CONTATO[o.contato]]].filter(([, v]) => v);
   const doContato = o.contatos.filter((c) => c.observacao);
