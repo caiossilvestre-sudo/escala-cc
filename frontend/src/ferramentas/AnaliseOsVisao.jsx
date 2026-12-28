@@ -97,7 +97,7 @@ function Gaveta({ g, fechar, filtrar, abrirNaFila }) {
         <div className="ao-l"><h2>{g.titulo}</h2><button type="button" className="btn btn-ghost btn-sm" onClick={fechar}>Fechar</button></div>
         <div className="av-acoes" style={{ margin: "8px 0 4px" }}>
           <span className="pp-dica">{g.os.length} O.S.</span>
-          {g.os.length > 0 && <button type="button" className="btn btn-ghost btn-sm" onClick={() => exportar("analise-os-lista", g.os)}>Exportar</button>}
+          {g.admin && g.os.length > 0 && <button type="button" className="btn btn-ghost btn-sm" onClick={() => exportar("analise-os-lista", g.os)}>Exportar</button>}
           {g.filtro && <button type="button" className="btn btn-ghost btn-sm" onClick={() => { filtrar(g.filtro); fechar(); }}>Filtrar o painel por isto</button>}
         </div>
         {!g.os.length && <div className="empty">Nenhuma O.S.</div>}
@@ -252,7 +252,7 @@ export default function AnaliseOsVisao({ abrirNaFila }) {
     setPeriodo(p);
   };
   const filtrar = (f) => setFiltro((v) => ({ ...v, ...f }));
-  const abrir = (titulo, os, f) => setGaveta({ titulo, os, filtro: f || null });
+  const abrir = (titulo, os, f) => setGaveta({ titulo, os, filtro: f || null, admin: d.admin });
 
   const c = useMemo(() => {
     if (!d) return null;
@@ -314,12 +314,12 @@ export default function AnaliseOsVisao({ abrirNaFila }) {
           </select>
         ))}
         {ativos.length > 0 && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFiltro(VAZIO)}>Limpar filtros</button>}
-        {c && <button type="button" className="btn btn-ghost btn-sm av-fim" disabled={!c.os.length} onClick={() => exportar(`analise-os-${d.ini}-a-${d.fim}`, c.os)}>Exportar planilha</button>}
+        {c && d.admin && <button type="button" className="btn btn-ghost btn-sm av-fim" disabled={!c.os.length} onClick={() => exportar(`analise-os-${d.ini}-a-${d.fim}`, c.os)}>Exportar planilha</button>}
       </div>
       <ErrorBox error={erro} />
       {!c ? (!erro && <Spinner />) : (
         <div className={`av-painel${lendo ? " lendo" : ""}`}>
-          {d.importacao?.atrasada && <div className="warn-box">Ninguém importou os relatórios do IXC desde {dataHora(d.importacao.em)}. Importe em Retorno do técnico.</div>}
+          {d.admin && d.importacao?.atrasada && <div className="warn-box">Ninguém importou os relatórios do IXC desde {dataHora(d.importacao.em)}. Importe em Retorno do técnico.</div>}
           <section className="card av-acao" aria-label="Precisa de ação">
             <div><h3>Precisa de ação</h3><span className="pp-dica">Clique para abrir a lista</span></div>
             {[["pendentes para hoje", c.hoje], ["pendentes para amanhã", c.amanha], ["pendentes com informação faltando", c.incompletas], ["falta falar com o cliente", c.contato], ['falta "Normalizada" na agenda', c.agenda], ["em análise, já baixadas", c.paradas], ...(c.reagendar.length ? [["para reagendar com o COP", c.reagendar]] : [])].map(([t, os]) => (

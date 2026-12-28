@@ -11,7 +11,7 @@ O suporte valida a O.S. **antes** da visita. Se o cliente normalizou e confirmou
 - **Retorno do técnico**: motivo, quem abriu, descrição do atendente, análise do suporte (respostas, observação e contatos), descrição do técnico, quem executou e diagnóstico.
 
 ## Permissão
-Em qualquer tela com o botão **Permissões** (admin): colunas **Análise de O.S. › Consultar** e **Analisar**. Admin já tem tudo. Os demais começam sem acesso.
+Em qualquer tela com o botão **Permissões** (admin): colunas **Análise de O.S. › Consultar** e **Analisar**. Admin já tem tudo. Só quem tem **Gerenciar permissões** vê e usa: Permissões, Atualizar agenda, Importar do IXC e os botões de exportar. "Buscar no IXC" é ainda mais restrito (`ANALISE_OS_SCRIPT_USUARIO`). Os demais começam sem acesso.
 
 ## Regras
 | Resultado | Quando libera |
@@ -79,7 +79,7 @@ python -m app.ferramentas.testar_analise_os 1234567    # agenda + uma O.S. final
 Os nomes de campos do IXC vieram da API padrão e ainda **não foram testados com o IXC da Life**: rode o segundo comando assim que tiver o token e confira se algum campo aparece VAZIO.
 
 ## Importar do IXC (Retorno do técnico)
-Uma vez por dia, quem tem **Analisar** baixa e solta na tela:
+Uma vez por dia, o administrador baixa e solta na tela:
 1. **PDF Detalhado** (Relatórios suporte › Relatórios O.S. › Ordens de serviço): "Abertura" vira a descrição do atendente e o último "Fechamento" vira o texto do técnico (só se a O.S. estiver finalizada).
 2. **Lista de O.S.** em CSV ou XLSX, com as colunas ID, Status e Diagnóstico.
 

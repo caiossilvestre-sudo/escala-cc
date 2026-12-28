@@ -47,6 +47,17 @@ def exigir_script(user: Colaborador = Depends(ANALISAR)) -> Colaborador:
     return user
 
 
+def e_admin(user: Colaborador) -> bool:
+    """Quem vê Permissões. Só ele importa do IXC, atualiza a agenda na hora e exporta."""
+    return "ft.admin" in user.ft_permissoes
+
+
+def exigir_importar(user: Colaborador = Depends(ANALISAR)) -> Colaborador:
+    if not (e_admin(user) or pode_script(user)):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Só o administrador importa os relatórios do IXC.")
+    return user
+
+
 router = APIRouter(prefix="/analise-os", tags=["ferramentas · análise de O.S."])
 
 
@@ -225,14 +236,14 @@ def _da_fila(db: Session, ids) -> list[FtOsAnalise]:
 
 @router.get("/fila")
 def fila(atualizar: bool = False, db: Session = Depends(get_db), user: Colaborador = Depends(VER)):
-    ag = A.atualizar_agenda(db, forcar=atualizar)
+    ag = A.atualizar_agenda(db, forcar=atualizar and e_admin(user))
     lista = _da_fila(db, ag["ids"])
     lista.sort(key=lambda o: (o.data_visita, {"M": 0, "T": 1, "N": 2}.get(_turno(o.periodo), 3), o.regiao, o.os_id))
     return {
         "os": _dicts(db, lista),
         "agenda": {"ok": ag["ok"], "quando": ag["quando"], "erro": ag["erro"]},
         "ixc": {"configurado": A.ixc_configurado(), "horarios": A.horarios(db), "ultima": A.ultima_ixc(db), "importacao": ultima_importacao(db)},
-        "eu": user.id, "pode_analisar": "analise_os.analisar" in user.ft_permissoes, "pode_script": pode_script(user) and "analise_os.analisar" in user.ft_permissoes,
+        "eu": user.id, "admin": e_admin(user), "pode_analisar": "analise_os.analisar" in user.ft_permissoes, "pode_script": pode_script(user) and "analise_os.analisar" in user.ft_permissoes,
     }
 
 
@@ -413,7 +424,7 @@ def falta_importar(db: Session = Depends(get_db), user: Colaborador = Depends(ex
 
 
 @router.post("/importar")
-def importar(body: ImportarIn, request: Request, db: Session = Depends(get_db), user: Colaborador = Depends(ANALISAR)):
+def importar(body: ImportarIn, request: Request, db: Session = Depends(get_db), user: Colaborador = Depends(exigir_importar)):
     """Lê os relatórios do IXC na memória. Com gravar=false só mostra o que faria.
     O arquivo não é guardado em lugar nenhum, nem o nome dele vai para o log."""
     if body.pelo_script:
@@ -483,7 +494,7 @@ def retorno(dias: int = Query(30, ge=1, le=365), so_sem: bool = False, db: Sessi
              .order_by(FtOsAnalise.baixada_em.desc(), FtOsAnalise.os_id.desc()).all())
     if so_sem:
         lista = [o for o in lista if A.sem_intervencao(o.tec_diag)]
-    return {"total": len(lista), "importacao": ultima_importacao(db), "pode_importar": "analise_os.analisar" in user.ft_permissoes, "pode_script": pode_script(user),
+    return {"total": len(lista), "importacao": ultima_importacao(db), "pode_importar": "analise_os.analisar" in user.ft_permissoes and (e_admin(user) or pode_script(user)), "pode_script": pode_script(user),
             "os": [{**d, "categoria": A.categoria_retorno(d["tec_diag"])} for d in _dicts(db, lista[:300])]}
 
 
@@ -529,7 +540,7 @@ def painel(dias: int = Query(7, ge=1, le=366), ini: date | None = None, fim: dat
             "observacao": (insatisfeito.observacao if insatisfeito else o.observacao) if o.resultado == "manter_insatisfeito" else None,
             "contato_por": next((nomes.get(c.colaborador_id) for c in reversed(contatos) if c.resultado != "sem_contato"), None),
         }
-    return {"ini": ini, "fim": fim, "hoje": A.hoje(), "importacao": ultima_importacao(db), "os": [linha(o) for o in todas],
+    return {"ini": ini, "fim": fim, "hoje": A.hoje(), "admin": e_admin(user), "importacao": ultima_importacao(db), "os": [linha(o) for o in todas],
             "contatos": [{"os_id": c.os_id, "por": nomes.get(c.colaborador_id)} for c in ligacoes]}
 
 

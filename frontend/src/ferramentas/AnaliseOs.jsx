@@ -174,7 +174,7 @@ export default function AnaliseOs({ acesso }) {
           <div style={{ display: "flex", gap: 8 }}>
             {acesso?.tem("ft.admin") && <button type="button" className="btn btn-ghost" onClick={() => setPermissoes(true)}>Permissões</button>}
             {podeScript && <button type="button" className="btn btn-ghost" onClick={buscarIxc}>Buscar no IXC</button>}
-            <button type="button" className="btn btn-ghost" disabled={lendo} onClick={() => carregar(true)}>{lendo ? "Lendo…" : "Atualizar agenda"}</button>
+            {dados?.admin && <button type="button" className="btn btn-ghost" disabled={lendo} onClick={() => carregar(true)}>{lendo ? "Lendo…" : "Atualizar agenda"}</button>}
           </div>
         )}
       />
@@ -214,7 +214,7 @@ export default function AnaliseOs({ acesso }) {
                 </select>
                 <button type="button" className={`ft-chip${mesmo ? " on" : ""}${abertas.size ? " ao-alerta" : ""}`} title={abertas.size ? "Caixas com mais de uma O.S. de conexão em aberto: pode ser massiva" : "Nenhuma caixa com O.S. repetida em aberto"} aria-pressed={mesmo} onClick={() => { if (!mesmo) setSit(""); setMesmo(!mesmo); }}>Mesmo FTTH <span className="qtd">{abertas.size}</span></button>
                 <button type="button" className={`ft-chip${faltou ? " on" : ""}`} aria-pressed={faltou} title="Pré-análise automática: o texto não tem algo que o procedimento pede" onClick={() => setFaltou(!faltou)}>Falta informação <span className="qtd">{(faltou ? visiveis : visiveis.filter(incompleta)).length}</span></button>
-                <button type="button" className="ft-chip" disabled={!visiveis.length} title="Baixa a lista que está na tela em planilha" onClick={exportar}>Exportar</button>
+                {dados.admin && <button type="button" className="ft-chip" disabled={!visiveis.length} title="Baixa a lista que está na tela em planilha" onClick={exportar}>Exportar</button>}
               </div>
               <div className="ft-filtros ao-linha ao-situacoes">
                 {FILTROS.map(([id, nome]) => (
