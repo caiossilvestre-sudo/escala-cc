@@ -138,17 +138,43 @@ def da_equipe(executor: str | None, pessoas: list[tuple], abrem: set[str]) -> bo
     return plano(executor) in abrem
 
 
+# componente do diagnóstico; o primeiro que casar vale
 _GRUPOS = [(n, re.compile(r)) for n, r in (
     ("Normalizado", r"NORMALIZ|SEM INTERVEN|IMPRODUTIV"), ("Auditoria", r"AUDITORIA"), ("Cliente ausente", r"AUSENTE"), ("Sem execução", r"^SEM EXECU"),
-    ("Life Guard", r"LIFE ?GUARD|CAMERA"), ("Alarme", r"ALARME|SENSOR"), ("TV", r"\bSTB\b|\bTV\b|LIFE ?PLAY|CONTROLE REMOTO"),
-    ("Cabo externo", r"FIBRA EXTERN|CABO.*EXTERNO"), ("Cabo interno", r"FIBRA INTERN|CABO.*INTERNO"), ("Conector", r"CONECTOR"),
-    ("CTO / emenda", r"\bCTO\b|EMENDA|\bSPL\b"), ("Cabo de rede", r"CABO DE REDE"), ("Roteador", r"ROTEADOR|WI-?FI"), ("ONU", r"\bONU\b"), ("Fonte / energia", r"FONTE|NOBREAK|ENERGIA|TOMADA"))]
+    ("Controle remoto", r"CONTROLE REMOTO"), ("Switch", r"\bSWITCH\b"), ("Fonte PoE", r"\bPOE\b"), ("Câmera", r"CAMERA|LIFE ?GUARD"), ("Alarme / sensor", r"ALARME|SENSOR"),
+    ("App Life Play", r"LIFE ?PLAY"), ("STB", r"\bSTB\b|\bTV\b"), ("Chip", r"\bCHIP\b"), ("Equipamento do cliente", r"DISPOSITIVO CLIENTE"),
+    ("Cabo externo", r"FIBRA EXTERN|CABO.*EXTERNO"), ("Cabo interno", r"FIBRA INTERN|CABO.*INTERNO"), ("Cabo de rede", r"CABO DE REDE"), ("Conector", r"CONECTOR|PIGTAIL"),
+    ("CTO / emenda", r"\bCTO\b|EMENDA|\bSPL\b"), ("Roteador", r"ROTEADOR|WI-?FI"), ("ONU", r"\bONU\b"), ("Fonte / energia", r"FONTE|NOBREAK|ENERGIA|TOMADA"))]
+_DE_INTERNET = {"Cabo externo", "Cabo interno", "Conector", "CTO / emenda", "Cabo de rede", "Roteador", "ONU"}
+# produto pelo motivo da abertura: é o serviço do cliente que estava com problema
+_PRODUTOS = [(n, re.compile(r)) for n, r in (
+    ("TV", r"\bTV\b|\bSTB\b|LIFE ?PLAY|CONTROLE REMOTO|CANAIS"), ("Life Guard", r"LIFE ?GUARD|CAMERA"), ("Alarme", r"ALARME|SENSOR"), ("Telefonia", r"TELEFON|RAMAL|\bVOIP\b"),
+    ("Life Celular", r"CELULAR|\bCHIP\b"), ("Rede externa", r"MANUTENCAO DE REDE|^CGR\b"), ("Internet", r"INTERNET|\bONU\b|\bONT\b|LED LOS|WI-?FI|ROTEADOR|\bFONTE\b|MODEM"))]
 
 
 def grupo_diagnostico(diagnostico: str | None) -> str | None:
     """Junta os diagnósticos parecidos do IXC ("CONECTOR MECÂNICO R.I", "R.E"...)."""
     p = plano(diagnostico)
     return next((n for n, r in _GRUPOS if r.search(p)), "Outros") if p else None
+
+
+def detalhe_diagnostico(diagnostico: str | None) -> str | None:
+    """O defeito, sem o código e o componente: "A.T - CONECTOR MECÂNICO R.I - Atenuado" -> "Atenuado (R.I)"."""
+    t = re.sub(r"\s+", " ", diagnostico or "").strip()
+    if not t:
+        return None
+    t = re.sub(r"^(A\.?T|INST|SEM EXECUÇÃO)\b\.?\s*-?\s*", "", t, flags=re.I) or t
+    partes = [x.strip() for x in t.split(" - ") if x.strip()]
+    lado = re.search(r"\bR\.?([IE])\b", partes[0]) if len(partes) > 1 else None
+    fim = partes[-1].rstrip(".")
+    fim = fim.capitalize() if fim.isupper() else fim[0].upper() + fim[1:]
+    return fim + (f" (R.{lado[1]})" if lado else "")
+
+
+def produto(motivo: str | None, diagnostico: str | None = None) -> str:
+    p = plano(motivo)
+    achado = next((n for n, r in _PRODUTOS if r.search(p)), None)
+    return achado or ("Internet" if grupo_diagnostico(diagnostico) in _DE_INTERNET else "Outros")
 
 
 def baixada_ixc(o) -> str | None:

@@ -523,7 +523,8 @@ def painel(dias: int = Query(7, ge=1, le=366), ini: date | None = None, fim: dat
             # só valem no período escolhido
             "concluida": concluida if concluida and ini <= concluida <= fim else None, "baixada": baixada,
             "categoria": A.categoria_retorno(o.tec_diag) if baixada else None, "evitada": bool(baixada) and evitada(o),
-            "grupo": A.grupo_diagnostico(o.tec_diag) if baixada else None, "tec_diag": o.tec_diag, "tec_por": o.tec_por,
+            "grupo": A.grupo_diagnostico(o.tec_diag) if baixada else None, "detalhe": A.detalhe_diagnostico(o.tec_diag) if baixada else None,
+            "produto": A.produto(o.abertura_motivo or o.nomenclatura, o.tec_diag), "tec_diag": o.tec_diag, "tec_por": o.tec_por,
             "falta_agenda": falta_agenda(o), "contato_pendente": contato_pendente(o), "reagendar": reagendar(o, contatos),
             "observacao": (insatisfeito.observacao if insatisfeito else o.observacao) if o.resultado == "manter_insatisfeito" else None,
             "contato_por": next((nomes.get(c.colaborador_id) for c in reversed(contatos) if c.resultado != "sem_contato"), None),
