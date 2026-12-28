@@ -63,7 +63,7 @@ export default function AnaliseOsImportar({ recebidos, podeScript, showToast, on
           <li>Se não der para arrastar, <button type="button" className="ft-link" onClick={copiar}>copie o atalho</button> e cole no endereço de um favorito novo.</li>
           <li>No dia a dia: clique em <b>Buscar no IXC</b>, no alto desta tela, e lá no favorito "Enviar O.S.". A prévia abre aqui, e só grava quando você confirmar.</li>
         </ol>
-        <p className="pp-dica">Usa o filtro salvo "Retorno técnico" ou, se não existir, "OS Finalizadas". Busca só o que falta desde a última importação. Para ficar mais rápido, salve em Atendimentos um filtro "ID Atendimentos" com Assunto contendo "ST -" e Criado em = esta semana. Só o seu usuário vê e consegue usar esta busca. Se este atalho mudar numa atualização, apague o favorito antigo e arraste de novo.</p>
+        <p className="pp-dica">Busca sempre os últimos 5 dias, sem você mexer em data nem em filtro do IXC. Se ficar mais tempo sem importar, volta até a última vez, no máximo 10 dias. Só o seu usuário vê e consegue usar esta busca. Se este atalho mudar numa atualização, apague o favorito antigo e arraste de novo.</p>
       </details>}
       <ErrorBox error={erro} />
       {previa && (

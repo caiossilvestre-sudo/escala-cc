@@ -360,6 +360,7 @@ def colar_textos(os_id: str, body: TextosIn, request: Request, db: Session = Dep
 # --------------------------------------------------- importar relatórios do IXC
 
 CHAVE_IMPORTACAO = "analise_os_importacao"
+DIAS_BUSCA = 5  # a busca do atalho é diária: 5 dias cobrem fim de semana e feriado
 
 
 class ArquivoIn(BaseModel):
@@ -391,26 +392,23 @@ def falta_importar(db: Session = Depends(get_db), user: Colaborador = Depends(ex
     agora, hoje = datetime.utcnow() - timedelta(hours=3), A.hoje()
     zero = datetime.min.time()
     u = ultima_importacao(db)
-    # 2 h de folga: o que mudou no IXC enquanto a última busca rodava
-    base = datetime.fromisoformat(u["em"]) - timedelta(hours=5) if u else datetime.combine(hoje - timedelta(days=1), zero)
-    base = max(base, datetime.combine(hoje - timedelta(days=10), zero))
-    # campo que o IXC nunca preenche não pode puxar a busca para trás para sempre
-    piso = min(datetime.combine(hoje - timedelta(days=3), zero), base)
+    # sempre os últimos 5 dias, contados de hoje. Se ficou mais tempo sem importar, volta até a última vez (máximo 10)
+    ultimo = (datetime.fromisoformat(u["em"]) - timedelta(hours=3)).date() if u else hoje
+    dia = max(min(hoje - timedelta(days=DIAS_BUSCA), ultimo), hoje - timedelta(days=10))
+    piso = datetime.combine(dia, zero)
     oss = db.query(FtOsAnalise).filter(FtOsAnalise.data_visita >= hoje - timedelta(days=10)).all()
 
     def desde(lista):
-        dias = [datetime.combine(o.data_abertura, zero) if o.data_abertura else base for o in lista]
+        dias = [datetime.combine(o.data_abertura, zero) if o.data_abertura else piso for o in lista]
         return max(min(dias), piso) if dias else None
 
     sem_retorno = [o for o in oss if not o.tec_desc and not o.tec_diag]
-    # executada para o COP e ainda sem retorno: pode ter sido baixada antes da última busca
-    atrasadas = [datetime.combine(o.data_visita, zero) for o in sem_retorno if A.plano(o.status_cop).startswith("EXECUTADA")]
-    retorno = max(min([base, *atrasadas]), piso) if sem_retorno else None
+    retorno = piso if sem_retorno else None
     sem_quem = [o for o in oss if not o.abertura_por]
 
     def br(d):
         return d.strftime("%d/%m/%Y %H:%M:%S") if d else None
-    return {"agora": br(agora), "retorno_desde": br(retorno), "abertura_desde": br(desde([o for o in oss if not o.abertura_desc])),
+    return {"agora": br(agora), "desde": br(piso), "retorno_desde": br(retorno), "abertura_desde": br(desde([o for o in oss if not o.abertura_desc])),
             "quem": bool(sem_quem), "quem_desde": br(desde(sem_quem)), "diagnostico": [o.os_id for o in oss if not o.tec_diag and o.data_visita >= piso.date() and (o.data_visita <= hoje or A.encerrada_cop(o.status_cop))]}
 
 
