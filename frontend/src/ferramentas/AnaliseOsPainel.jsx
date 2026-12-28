@@ -77,7 +77,7 @@ export function AnaliseOsRetorno({ recebidos, aoUsar, aoImportar, showToast }) {
         <Periodo dias={dias} setDias={setDias} />
         <button type="button" className={`ft-chip${so ? " on" : ""}`} aria-pressed={so} onClick={() => setSo((s) => !s)}>Só sem intervenção</button>
         {d?.importacao && <span className="pp-dica">IXC importado em {dataHora(d.importacao.em)} por {d.importacao.por}</span>}
-        {d?.pode_importar && !importando && <button type="button" className="btn btn-primary btn-sm" onClick={() => setImportando(true)}>Importar do IXC</button>}
+        {d?.pode_importar && !importando && <button type="button" className="btn btn-primary btn-sm" onClick={() => setImportando(true)}>Importar</button>}
       </div>
       <ErrorBox error={erro} />
       {!d ? (!erro && <Spinner />) : !d.os.length ? <div className="empty">Nenhuma O.S. baixada no período.</div> : (

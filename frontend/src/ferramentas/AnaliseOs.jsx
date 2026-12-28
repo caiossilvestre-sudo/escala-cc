@@ -163,13 +163,12 @@ export default function AnaliseOs({ acesso }) {
   const abrirNaFila = (os_id) => { setAba("fila"); setSit(""); setTipo(""); setRegiao(""); setDia(""); setBusca(os_id); setMesmo(false); setFaltou(false); setSel(os_id); };
 
   const ixc = dados?.ixc;
-  const situacaoIxc = ixc && (!ixc.configurado ? (ixc.importacao ? `IXC importado em ${dataHora(ixc.importacao.em)} por ${ixc.importacao.por}` : "IXC: ainda não importado") : `IXC às ${ixc.horarios.join(" e ")}${ixc.ultima ? ` · última ${dataHora(ixc.ultima.em)}${ixc.ultima.ok ? "" : " com erro"}` : ""}`);
 
   return (
     <>
       <TopBar
         title="Análise de O.S."
-        subtitle={dados ? `Agenda ${dados.agenda.quando ? `lida em ${dataHora(dados.agenda.quando)}` : "ainda não lida"} · ${situacaoIxc}` : "Validação antes da visita do técnico"}
+        subtitle={dados ? (dados.agenda.quando ? `Lista atualizada em ${dataHora(dados.agenda.quando)}` : "Lista ainda não lida") : "Validação antes da visita do técnico"}
         right={(
           <div style={{ display: "flex", gap: 8 }}>
             {acesso?.tem("ft.admin") && <button type="button" className="btn btn-ghost" onClick={() => setPermissoes(true)}>Permissões</button>}

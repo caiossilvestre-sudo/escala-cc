@@ -371,7 +371,7 @@ export default function AnaliseOsVisao({ abrirNaFila }) {
           <div className="av-grade g3">
             <Kpi titulo="Técnico precisou intervir" valor={c.interveio.length} de={`${pct(c.interveio.length, c.baixadas.length)}% de ${c.baixadas.length}`} dica="achou e corrigiu o defeito" os={c.interveio} />
             <Kpi titulo="Técnico foi e estava normal" valor={c.aToa.length} de={`${pct(c.aToa.length, c.baixadas.length)}% de ${c.baixadas.length}`} dica="visita perdida: não precisava ir" os={c.aToa} />
-            <Kpi titulo="Sem diagnóstico no IXC" valor={c.semDiag.length} de={`${pct(c.semDiag.length, c.baixadas.length)}% de ${c.baixadas.length}`} dica="falta o técnico ou a importação preencher" os={c.semDiag} />
+            <Kpi titulo="Sem diagnóstico no IXC" valor={c.semDiag.length} de={`${pct(c.semDiag.length, c.baixadas.length)}% de ${c.baixadas.length}`} dica="falta o técnico preencher" os={c.semDiag} />
             <Quadro titulo="O que o técnico encontrou" dica="Por produto. Clique para filtrar o detalhado">
               {!c.tecnico.length ? <div className="empty">Nenhuma O.S. baixada pelo técnico no período.</div> : <Macro produtos={produtos} total={c.tecnico.length} sel={sel} escolher={setProduto} />}
               <div className="av-rodape">
