@@ -89,7 +89,7 @@ export function AnaliseOsRetorno({ recebidos, aoUsar, aoImportar, showToast }) {
                 {d.os.map((o) => (
                   <tr key={o.os_id} className="ao-topo">
                     <td><span className="mono">{o.os_id}</span><div className="pp-dica">{dataBR(o.baixada_em)}</div></td>
-                    <td><span className={`pill ${CATEGORIA[o.categoria][1]}`}>{CATEGORIA[o.categoria][0]}</span></td>
+                    <td>{o.evitada ? <span className="pill aprovada" title="Baixada pela equipe, sem o técnico executar">Visita evitada</span> : <span className={`pill ${CATEGORIA[o.categoria][1]}`}>{CATEGORIA[o.categoria][0]}</span>}</td>
                     <td>{o.abertura_motivo || o.nomenclatura}</td>
                     <td>{o.abertura_por || "—"}</td>
                     <td className="ao-desc"><TextoLongo curto={resumoAbertura(o.abertura_desc)} inteiro={o.abertura_desc} /></td>

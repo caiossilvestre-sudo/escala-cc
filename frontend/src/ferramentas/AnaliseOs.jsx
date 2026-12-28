@@ -196,8 +196,8 @@ export default function AnaliseOs({ acesso }) {
         {aba === "fila" && (!dados ? (!erro && <Spinner />) : (
           <div className={`ao-dois${atual ? " aberta" : ""}`}>
             <div className="ao-lista">
-              <div className="ft-filtros" style={{ marginBottom: 8 }}>
-                <input type="search" style={{ flexBasis: 180 }} placeholder="Buscar O.S., cliente ou FTTH" aria-label="Buscar O.S." value={busca} onChange={(e) => setBusca(e.target.value)} />
+              <div className="ft-filtros ao-linha">
+                <input type="search" placeholder="Buscar O.S., cliente ou FTTH" aria-label="Buscar O.S." value={busca} onChange={(e) => setBusca(e.target.value)} />
                 <select value={regiao} onChange={(e) => setRegiao(e.target.value)} aria-label="Agenda">
                   <option value="">Todas as agendas</option>
                   {[...new Set(lista.map((o) => o.regiao))].sort().map((r) => <option key={r}>{r}</option>)}
@@ -206,18 +206,20 @@ export default function AnaliseOs({ acesso }) {
                   <option value="">Todas as datas</option>
                   {[...new Set(lista.map((o) => o.data_visita))].sort().map((d) => <option key={d} value={d}>{nomeDia(d)}</option>)}
                 </select>
+              </div>
+              <div className="ft-filtros ao-linha">
                 <select value={tipo} onChange={(e) => setTipo(e.target.value)} aria-label="Tipo de O.S.">
                   <option value="st">Só ST</option>
                   <option value="">Todos os tipos</option>
                 </select>
+                <button type="button" className={`ft-chip${mesmo ? " on" : ""}${abertas.size ? " ao-alerta" : ""}`} title={abertas.size ? "Caixas com mais de uma O.S. de conexão em aberto: pode ser massiva" : "Nenhuma caixa com O.S. repetida em aberto"} aria-pressed={mesmo} onClick={() => { if (!mesmo) setSit(""); setMesmo(!mesmo); }}>Mesmo FTTH <span className="qtd">{abertas.size}</span></button>
+                <button type="button" className={`ft-chip${faltou ? " on" : ""}`} aria-pressed={faltou} title="Pré-análise automática: o texto não tem algo que o procedimento pede" onClick={() => setFaltou(!faltou)}>Falta informação <span className="qtd">{(faltou ? visiveis : visiveis.filter(incompleta)).length}</span></button>
+                <button type="button" className="ft-chip" disabled={!visiveis.length} title="Baixa a lista que está na tela em planilha" onClick={exportar}>Exportar</button>
               </div>
-              <div className="pp-filtros" style={{ margin: "0 0 12px" }}>
+              <div className="ft-filtros ao-linha ao-situacoes">
                 {FILTROS.map(([id, nome]) => (
                   <button key={id} type="button" className={`ft-chip${sit === id ? " on" : ""}`} aria-pressed={sit === id} onClick={() => setSit(id)}>{nome} <span className="qtd">{base.filter((o) => noFiltro(o, id)).length}</span></button>
                 ))}
-                <button type="button" className={`ft-chip${mesmo ? " on" : ""}`} aria-pressed={mesmo} onClick={() => { if (!mesmo) setSit(""); setMesmo(!mesmo); }}>Mesmo FTTH <span className="qtd">{caixas.size}</span></button>
-                <button type="button" className={`ft-chip${faltou ? " on" : ""}`} aria-pressed={faltou} title="Pré-análise automática: o texto não tem algo que o procedimento pede" onClick={() => setFaltou(!faltou)}>Falta informação <span className="qtd">{(faltou ? visiveis : visiveis.filter(incompleta)).length}</span></button>
-                <button type="button" className="btn btn-ghost btn-sm" disabled={!visiveis.length} onClick={exportar}>Exportar lista</button>
               </div>
               {sit === "em_analise" && dados.pode_analisar && (
                 <div className="ft-seg ao-quem" role="group" aria-label="De quem">

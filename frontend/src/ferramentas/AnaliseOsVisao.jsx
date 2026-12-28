@@ -10,6 +10,8 @@ const PERIODOS = [["1", "Hoje"], ["7", "7 dias"], ["30", "30 dias"], ["90", "90 
 const FILTROS = [["regiao", "Região"], ["motivo", "Motivo"], ["quem_abriu", "Quem abriu"], ["analista", "Analista"]];
 const VAZIO = { regiao: "", motivo: "", quem_abriu: "", analista: "" };
 const SEM = "Não informado";
+const SEM_DIAG = "Sem diagnóstico no IXC";
+const ULTIMOS = ["Outros", SEM_DIAG];
 const semSt = (m) => (m || SEM).replace(/^ST - /, "");
 const pct = (n, t) => (t ? Math.round((n / t) * 100) : 0);
 const somarDias = (iso, n) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
@@ -20,18 +22,21 @@ const conta = (lista, f) => {
 };
 
 const manter = (o) => o.resultado === "manter_visita" || o.resultado === "manter_insatisfeito";
-const evitada = (o) => o.resultado === "sem_visita";
+const resolvida = (o) => o.resultado === "sem_visita";
+/** Quem baixou no IXC foi o técnico (o que a equipe baixa é visita evitada). */
+const doTecnico = (o) => !o.evitada;
+const dia = (o) => o.baixada || o.concluida || o.data_visita;
 /** O que aconteceu, no IXC, com a O.S. que a análise deu como resolvida. */
 const DEPOIS = [
-  ["Técnico foi e achou defeito", (o) => o.categoria === "com_intervencao", "ruim"],
-  ["Técnico foi, cliente ausente", (o) => o.categoria === "sem_execucao" && !o.sem_ir, "neutra"],
-  ["Técnico foi, estava normal", (o) => o.categoria === "sem_intervencao" && !o.sem_ir, "neutra"],
-  ["Encerrada sem o técnico ir", (o) => o.sem_ir, ""],
-  ["Auditoria ou sem diagnóstico", (o) => !o.sem_ir && ["auditoria", "sem_diagnostico"].includes(o.categoria), "neutra"],
+  ["Evitada: equipe baixou", (o) => o.evitada, ""],
+  ["Técnico foi e achou defeito", (o) => doTecnico(o) && o.categoria === "com_intervencao", "ruim"],
+  ["Não executou ou ausente", (o) => doTecnico(o) && o.categoria === "sem_execucao", "neutra"],
+  ["Técnico foi, estava normal", (o) => doTecnico(o) && o.categoria === "sem_intervencao", "neutra"],
+  ["Auditoria ou sem diagnóstico", (o) => doTecnico(o) && ["auditoria", "sem_diagnostico"].includes(o.categoria), "neutra"],
 ];
 
-const exportar = (nome, lista) => baixarCsv(nome, ["O.S.", "Cliente", "Região", "Motivo", "Quem abriu", "Data da visita", ...COLUNAS_PRE, "Analista", "Resultado da análise", "Abertura incorreta", "Contato por", "Baixada em", "Retorno", "Diagnóstico", "Quem executou"],
-  lista.map((o) => [o.os_id, o.cliente, o.regiao, o.motivo, o.quem_abriu, dataBR(o.data_visita), ...celulasPre(o), o.analista, RESULTADO[o.resultado] || (o.situacao === "em_analise" ? "Em análise" : ""), o.incorreta ? "Sim" : "", o.contato_por, o.baixada ? dataBR(o.baixada) : "", o.categoria ? CATEGORIA[o.categoria][0] : "", o.tec_diag, o.tec_por]));
+const exportar = (nome, lista) => baixarCsv(nome, ["O.S.", "Cliente", "Região", "Motivo", "Quem abriu", "Data da visita", ...COLUNAS_PRE, "Analista", "Resultado da análise", "Abertura incorreta", "Contato por", "Baixada em", "Visita evitada", "Retorno", "Diagnóstico", "Quem executou"],
+  lista.map((o) => [o.os_id, o.cliente, o.regiao, o.motivo, o.quem_abriu, dataBR(o.data_visita), ...celulasPre(o), o.analista, RESULTADO[o.resultado] || (o.situacao === "em_analise" ? "Em análise" : ""), o.incorreta ? "Sim" : "", o.contato_por, o.baixada ? dataBR(o.baixada) : "", o.evitada ? "Sim" : "", o.categoria ? CATEGORIA[o.categoria][0] : "", o.tec_diag, o.tec_por]));
 
 /** Uma O.S. na gaveta; os textos completos só são buscados quando a pessoa abre. */
 function Item({ o, abrirNaFila }) {
@@ -46,12 +51,13 @@ function Item({ o, abrirNaFila }) {
     <div className="av-item">
       <div className="ao-l"><b><span className="mono">{o.os_id}</span> · {o.cliente || "Sem nome"}</b><span className="pp-dica">{o.baixada ? `baixada ${dataBR(o.baixada).slice(0, 5)}` : `visita ${dataBR(o.data_visita).slice(0, 5)}`}</span></div>
       <div className="pp-dica">{semSt(o.motivo)}{o.quem_abriu && ` · Aberta por ${o.quem_abriu}`}</div>
-      {o.tec_diag && <div>Técnico: {o.tec_diag}{o.tec_por && <span className="pp-dica"> · {o.tec_por}</span>}</div>}
+      {(o.tec_diag || o.evitada) && <div>{o.evitada ? "Baixada pela equipe" : "Técnico"}: {o.tec_diag || "sem diagnóstico"}{o.tec_por && <span className="pp-dica"> · {o.tec_por}</span>}</div>}
       {o.observacao && <div>{o.observacao}</div>}
       {incompleta(o) && <div className="pp-dica">Faltou: {o.pre.falta.map((i) => i.texto.toLowerCase()).join("; ")}</div>}
       <div className="ao-tags">
         <Situacao o={o} />{o.incorreta && <span className="pill pendente">Abertura incorreta</span>}
-        {o.categoria && <span className={`pill ${CATEGORIA[o.categoria][1]}`}>{CATEGORIA[o.categoria][0]}</span>}
+        {o.evitada && <span className="pill aprovada">Visita evitada</span>}
+        {o.categoria && !o.evitada && <span className={`pill ${CATEGORIA[o.categoria][1]}`}>{CATEGORIA[o.categoria][0]}</span>}
       </div>
       <div className="av-acoes">
         <button type="button" className="ft-link" aria-expanded={aberto} onClick={abrir}>{aberto ? "Fechar detalhes" : "Ver detalhes"}</button>
@@ -115,15 +121,15 @@ function Quadro({ titulo, dica, children }) {
 }
 
 /** Colunas por dia (até 31) ou por semana. */
-function PorDia({ baixadas, ini, fim, abrir }) {
-  const primeiro = baixadas.reduce((m, o) => (o.baixada < m ? o.baixada : m), fim);
+function PorDia({ total, ini, fim, abrir }) {
+  const primeiro = total.reduce((m, o) => (dia(o) < m ? dia(o) : m), fim);
   const de = primeiro > ini ? primeiro : ini;
   const dias = Math.round((new Date(`${fim}T12:00:00`) - new Date(`${de}T12:00:00`)) / 864e5) + 1;
   const passo = dias > 31 ? 7 : 1;
   const colunas = [];
   for (let d = de; d <= fim; d = somarDias(d, passo)) {
     const ate = somarDias(d, passo - 1);
-    const os = baixadas.filter((o) => o.baixada >= d && o.baixada <= ate);
+    const os = total.filter((o) => dia(o) >= d && dia(o) <= ate);
     colunas.push({ d, os, com: os.filter((o) => o.situacao !== "pendente").length, nome: passo === 1 ? dataBR(d).slice(0, 5) : `semana de ${dataBR(d).slice(0, 5)}` });
   }
   const max = Math.max(1, ...colunas.map((c) => c.os.length));
@@ -133,7 +139,7 @@ function PorDia({ baixadas, ini, fim, abrir }) {
     <>
       <div className="av-colunas">
         {colunas.map((c, i) => (
-          <button key={c.d} type="button" disabled={!c.os.length} title={`${c.nome}: ${c.com} de ${c.os.length} passaram pela análise`} aria-label={`${c.nome}: ${c.com} de ${c.os.length} passaram pela análise`} onClick={() => abrir(`Baixadas: ${c.nome}`, c.os)}>
+          <button key={c.d} type="button" disabled={!c.os.length} title={`${c.nome}: ${c.com} de ${c.os.length} passaram pela análise`} aria-label={`${c.nome}: ${c.com} de ${c.os.length} passaram pela análise`} onClick={() => abrir(`O.S. de ${c.nome}`, [...c.os].sort((a, b) => (a.situacao === "pendente") - (b.situacao === "pendente")))}>
             {poucos && <b>{c.os.length ? `${c.com}/${c.os.length}` : "0"}</b>}
             <span className="av-torre"><s style={{ height: `${((c.os.length - c.com) / max) * 100}%` }} /><u style={{ height: `${(c.com / max) * 100}%` }} /></span>
             <small>{i % salto === 0 ? dataBR(c.d).slice(0, 5) : "\u00a0"}</small>
@@ -204,9 +210,12 @@ export default function AnaliseOsVisao({ abrirNaFila }) {
     const baixadas = os.filter((o) => o.baixada);
     const feitas = os.filter((o) => o.concluida);
     const pend = os.filter((o) => o.na_fila && o.st && o.situacao === "pendente" && !o.encerrada_cop);
-    const comRetorno = baixadas.filter((o) => o.categoria !== "sem_diagnostico");
+    // total do período: baixadas, analisadas ou com visita marcada até o fim dele
+    const total = os.filter((o) => o.baixada || o.concluida || (o.data_visita >= d.ini && o.data_visita <= d.fim));
+    const tecnico = baixadas.filter(doTecnico);
+    const comRetorno = tecnico.filter((o) => o.categoria !== "sem_diagnostico");
     const mantidas = comRetorno.filter(manter);
-    const resolvidas = baixadas.filter(evitada);
+    const resolvidas = baixadas.filter(resolvida);
     const lidas = os.filter((o) => ["falta", "completa"].includes(o.pre?.nivel));
     const faltas = new Map();
     lidas.forEach((o) => o.pre.falta.forEach((i) => { const f = faltas.get(i.texto) || { nome: i.texto, pop: i.pop, os: [] }; f.os.push(o); faltas.set(i.texto, f); }));
@@ -219,19 +228,18 @@ export default function AnaliseOsVisao({ abrirNaFila }) {
       hoje: pend.filter((o) => o.data_visita <= d.hoje), amanha: pend.filter((o) => o.data_visita === amanha),
       contato: os.filter((o) => o.contato_pendente), agenda: os.filter((o) => o.falta_agenda), reagendar: os.filter((o) => o.reagendar),
       paradas: os.filter((o) => o.situacao === "em_analise" && o.encerrada_cop),
-      analisadas: baixadas.filter((o) => o.situacao !== "pendente"), acertos: mantidas.filter((o) => o.categoria === "com_intervencao"),
-      aToa: baixadas.filter((o) => o.categoria === "sem_intervencao" && !o.sem_ir), semIr: baixadas.filter((o) => o.categoria === "sem_intervencao" && o.sem_ir),
-      confirmadas: resolvidas.filter((o) => o.sem_ir), aguardando: feitas.filter((o) => evitada(o) && !o.baixada),
+      total, tecnico, analisadas: total.filter((o) => o.situacao !== "pendente"), semAnalise: total.filter((o) => o.situacao === "pendente"), acertos: mantidas.filter((o) => o.categoria === "com_intervencao"),
+      aToa: tecnico.filter((o) => o.categoria === "sem_intervencao"), evitadas: baixadas.filter((o) => o.evitada), aguardando: feitas.filter((o) => resolvida(o) && !o.baixada),
       incorretas: feitas.filter((o) => o.incorreta), insatisfeitos: feitas.filter((o) => o.resultado === "manter_insatisfeito"),
       motivos: conta(baixadas, (o) => o.motivo).filter((m) => m.n >= 3).map((m) => ({ ...m, norm: m.os.filter((o) => o.categoria === "sem_intervencao").length })).sort((a, b) => b.norm / b.n - a.norm / a.n || b.n - a.n).slice(0, 8),
-      grupos: conta(baixadas.filter((o) => o.grupo), (o) => o.grupo).sort((a, b) => (a.nome === "Outros") - (b.nome === "Outros") || b.n - a.n).slice(0, 9),
+      grupos: conta(tecnico, (o) => o.grupo || SEM_DIAG).sort((a, b) => ULTIMOS.indexOf(a.nome) - ULTIMOS.indexOf(b.nome) || b.n - a.n),
       equipe: [...equipe.values()].sort((a, b) => b.feitas.length - a.feitas.length || b.contatos - a.contatos),
     };
   }, [d, filtro]);
 
   const ativos = FILTROS.filter(([k]) => filtro[k]);
-  const Kpi = ({ titulo, valor, de, dica, ruim, os }) => (
-    <button type="button" className="card av-kpi" onClick={() => abrir(titulo, os)}><span>{titulo}</span><strong className={ruim ? "ruim" : ""}>{valor} {de !== undefined && <small>{de}</small>}</strong><span>{dica}</span></button>
+  const Kpi = ({ titulo, valor, de, dica, bom, os }) => (
+    <button type="button" className="card av-kpi" onClick={() => abrir(titulo, os)}><span>{titulo}</span><strong className={bom ? "bom" : ""}>{valor} {de !== undefined && <small>{de}</small>}</strong><span>{dica}</span></button>
   );
   const maxGrupo = c ? Math.max(1, ...c.grupos.map((g) => g.n)) : 1;
   const depois = c ? DEPOIS.map(([nome, f, cor]) => ({ nome, cor, os: c.resolvidas.filter(f) })) : [];
@@ -261,26 +269,28 @@ export default function AnaliseOsVisao({ abrirNaFila }) {
             ))}
           </section>
           <div className="av-kpis">
-            <Kpi titulo="Baixadas que passaram pela análise" valor={c.baixadas.length ? `${pct(c.analisadas.length, c.baixadas.length)}%` : "—"} de={`${c.analisadas.length} de ${c.baixadas.length}`} dica="das O.S. baixadas no IXC" os={c.analisadas} />
+            <Kpi titulo="Passaram pela análise" valor={c.total.length ? `${pct(c.analisadas.length, c.total.length)}%` : "—"} de={`${c.analisadas.length} de ${c.total.length}`} dica={`${c.semAnalise.length} sem análise`} os={[...c.analisadas, ...c.semAnalise]} />
             <Kpi titulo='Acerto em "Manter visita"' valor={c.mantidas.length ? `${pct(c.acertos.length, c.mantidas.length)}%` : "—"} de={`${c.acertos.length} de ${c.mantidas.length}`} dica="o técnico precisou mesmo intervir" os={c.acertos} />
-            <Kpi titulo="Técnico foi e estava normal" valor={c.aToa.length} de={`de ${c.baixadas.length}`} dica={`+ ${c.semIr.length} normalizadas sem o técnico ir`} os={c.aToa} />
-            <Kpi titulo="Visitas evitadas confirmadas" valor={c.confirmadas.length} de={`de ${c.resolvidas.length} baixadas`} ruim={c.resolvidas.length > 0 && c.confirmadas.length < c.resolvidas.length / 2} dica={`${c.aguardando.length} ainda sem baixa no IXC`} os={c.confirmadas} />
-            <Kpi titulo="Aberturas incorretas" valor={c.incorretas.length} de={`de ${c.feitas.length}`} dica={c.feitas.length ? `${pct(c.incorretas.length, c.feitas.length)}% das análises concluídas` : "nenhuma análise concluída"} os={c.incorretas} />
+            <Kpi titulo="Técnico foi e estava normal" valor={c.aToa.length} de={`${pct(c.aToa.length, c.baixadas.length)}% de ${c.baixadas.length}`} dica="visita perdida: não precisava ir" os={c.aToa} />
+            <Kpi titulo="Visitas evitadas" valor={c.evitadas.length} de={`${pct(c.evitadas.length, c.baixadas.length)}% de ${c.baixadas.length}`} bom dica={`baixadas pela equipe, sem técnico${c.aguardando.length ? ` · + ${c.aguardando.length} esperando baixa` : ""}`} os={c.evitadas} />
+            <Kpi titulo="Aberturas incorretas" valor={c.incorretas.length} de={`${pct(c.incorretas.length, c.feitas.length)}% de ${c.feitas.length}`} dica={`das análises concluídas · ${pct(c.incorretas.length, c.total.length)}% do total de O.S.`} os={c.incorretas} />
           </div>
           <div className="av-quadros">
-            <Quadro titulo="Quantas passaram pela análise" dica="Analisadas / baixadas, por data da baixa">
-              {!c.baixadas.length ? <div className="empty">Nenhuma O.S. baixada no período.</div> : <PorDia baixadas={c.baixadas} ini={d.ini} fim={d.fim} abrir={abrir} />}
+            <Quadro titulo="Quantas passaram pela análise" dica="Com análise / total de O.S., por dia">
+              {!c.total.length ? <div className="empty">Nenhuma O.S. no período.</div> : <PorDia total={c.total} ini={d.ini} fim={d.fim} abrir={abrir} />}
             </Quadro>
             <Quadro titulo="Onde vale mais a pena analisar" dica="De cada motivo, quantas foram baixadas como normalizadas (3 O.S. ou mais)">
               {!c.motivos.length ? <div className="empty">Ainda há poucas O.S. por motivo neste filtro.</div> : c.motivos.map((m) => <Barra key={m.nome} nome={semSt(m.nome)} n={pct(m.norm, m.n)} max={100} extra={`${m.norm} de ${m.n}`} onClick={() => abrir(semSt(m.nome), [...m.os].sort((a, b) => (b.categoria === "sem_intervencao") - (a.categoria === "sem_intervencao")), { motivo: m.nome })} />)}
             </Quadro>
             <Quadro titulo="Resolvidas sem visita: o que houve depois" dica={`${c.resolvidas.length} O.S. já baixadas no IXC`}>
               {!c.resolvidas.length ? <div className="empty">Nenhuma baixada no período.</div> : depois.filter((x, i) => i < 4 || x.os.length).map((x) => <Barra key={x.nome} nome={x.nome} n={x.os.length} max={Math.max(...depois.map((y) => y.os.length))} cor={x.cor} onClick={() => abrir(x.nome, x.os)} />)}
-              {depois[0]?.os.length > 0 && <p className="pp-dica">Se o técnico foi, a O.S. pode não ter saído da agenda a tempo, ou a análise não viu o defeito.</p>}
+              {depois[1]?.os.length > 0 && <p className="pp-dica">Se o técnico foi, a O.S. pode não ter saído da agenda a tempo, ou a análise não viu o defeito.</p>}
               <button type="button" className="av-linha" onClick={() => abrir("Visita mantida: cliente insatisfeito", c.insatisfeitos)}><span>Visita mantida: cliente insatisfeito</span><b>{c.insatisfeitos.length}</b></button>
             </Quadro>
-            <Quadro titulo="O que o técnico encontrou" dica="Diagnósticos do IXC, agrupados">
+            <Quadro titulo="O que o técnico encontrou" dica={`${c.tecnico.length} O.S. baixadas pelo técnico, por diagnóstico do IXC`}>
               {!c.grupos.length ? <div className="empty">Nenhum diagnóstico no período.</div> : c.grupos.map((g) => <Barra key={g.nome} nome={g.nome} n={g.n} max={maxGrupo} cor={g.nome === "Normalizado" ? "" : "neutra"} onClick={() => abrir(`Diagnóstico: ${g.nome}`, g.os)} />)}
+              <button type="button" className="av-linha" onClick={() => abrir("Baixadas pela equipe, sem técnico", c.evitadas)}><span>Baixadas pela equipe, sem técnico (evitadas)</span><b>{c.evitadas.length}</b></button>
+              <button type="button" className="av-linha junta" onClick={() => abrir("Todas as baixadas", c.baixadas)}><span>Total de baixadas</span><b>{c.baixadas.length}</b></button>
             </Quadro>
             <Quadro titulo="O que mais falta na abertura" dica={`Pré-análise automática de ${c.lidas.length} O.S. do período e da fila: procedimentos e visão do técnico`}>
               {!c.faltas.length ? <div className="empty">{c.lidas.length ? "Nada faltando." : "Nenhuma descrição do IXC no período."}</div> : c.faltas.slice(0, 9).map((f) => <Barra key={f.nome} nome={f.nome} n={f.os.length} max={c.faltas[0].os.length} onClick={() => abrir(`Faltou: ${f.nome}`, f.os)} />)}

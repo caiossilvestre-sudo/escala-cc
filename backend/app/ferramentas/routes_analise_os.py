@@ -150,6 +150,21 @@ CAMPOS = ("os_id", "regiao", "cliente", "ftth", "ftth_chave", "nomenclatura", "d
           "massiva", "contato", "observacao", "resultado", "concluida_em")
 
 
+def _evitada(db: Session):
+    """Função que diz se a O.S. foi baixada pela equipe, sem o técnico executar."""
+    pessoas = db.query(Colaborador.nome, Colaborador.equipe).all()
+    abrem = {A.plano(n) for (n,) in db.query(FtOsAnalise.abertura_por).filter(FtOsAnalise.abertura_por.isnot(None)).distinct().all()}
+    sabe: dict = {}
+
+    def evitada(o) -> bool:
+        if not (o.tec_desc or o.tec_diag):
+            return False
+        if o.tec_por not in sabe:
+            sabe[o.tec_por] = A.da_equipe(o.tec_por, pessoas, abrem)
+        return sabe[o.tec_por]
+    return evitada
+
+
 def _dict(o: FtOsAnalise, nomes: dict, contatos: list) -> dict:
     d = {c: getattr(o, c) for c in CAMPOS}
     # a planilha pode demorar: baixada no IXC vale como encerrada (a planilha não é alterada)
@@ -169,7 +184,8 @@ def _dict(o: FtOsAnalise, nomes: dict, contatos: list) -> dict:
 def _dicts(db: Session, oss) -> list[dict]:
     cs = _contatos(db, oss)
     nomes = _nomes(db, oss, cs)
-    return [_dict(o, nomes, cs.get(o.os_id, [])) for o in oss]
+    evitada = _evitada(db)
+    return [{**_dict(o, nomes, cs.get(o.os_id, [])), "evitada": evitada(o)} for o in oss]
 
 
 def _os(db: Session, os_id: str) -> FtOsAnalise:
@@ -477,7 +493,7 @@ def retorno(dias: int = Query(30, ge=1, le=365), so_sem: bool = False, db: Sessi
 def painel(dias: int = Query(7, ge=1, le=366), ini: date | None = None, fim: date | None = None,
            db: Session = Depends(get_db), user: Colaborador = Depends(VER)):
     """Uma linha leve por O.S. do período ou da fila; a tela filtra e soma, por isso cada
-    clique responde na hora. Período: baixa no IXC ou conclusão da análise."""
+    clique responde na hora. Período: baixa no IXC, conclusão da análise ou data da visita."""
     fim = fim or A.hoje()
     ini = ini or fim - timedelta(days=dias - 1)
     if ini > fim or (fim - ini).days > 366:
@@ -488,11 +504,14 @@ def painel(dias: int = Query(7, ge=1, le=366), ini: date | None = None, fim: dat
     na_fila = {o.os_id: o for o in _da_fila(db, A.atualizar_agenda(db)["ids"])}
     do_periodo = db.query(FtOsAnalise).filter(or_(
         and_(FtOsAnalise.situacao == "concluida", FtOsAnalise.concluida_em >= de, FtOsAnalise.concluida_em < ate),
-        and_(FtOsAnalise.baixada_em >= ini, FtOsAnalise.baixada_em <= fim))).all()
+        and_(FtOsAnalise.baixada_em >= ini, FtOsAnalise.baixada_em <= fim),
+        and_(FtOsAnalise.data_visita >= ini, FtOsAnalise.data_visita <= fim))).all()
     todas = list({**na_fila, **{o.os_id: o for o in do_periodo}}.values())
     ligacoes = db.query(FtOsContato).filter(FtOsContato.criado_em >= de, FtOsContato.criado_em < ate).all()
     cs = _contatos(db, todas)
     nomes = _nomes(db, todas, {**cs, "": ligacoes})
+
+    evitada = _evitada(db)
 
     def linha(o) -> dict:
         contatos = cs.get(o.os_id, [])
@@ -505,7 +524,7 @@ def painel(dias: int = Query(7, ge=1, le=366), ini: date | None = None, fim: dat
             "incorreta": o.preenchimento == "nao", "correta": o.preenchimento == "sim", "pre": pre(o), "data_visita": o.data_visita, "na_fila": o.os_id in na_fila, "encerrada_cop": A.encerrada(o),
             # só valem no período escolhido
             "concluida": concluida if concluida and ini <= concluida <= fim else None, "baixada": baixada,
-            "categoria": A.categoria_retorno(o.tec_diag) if baixada else None, "sem_ir": bool(baixada) and A.sem_ir(o.tec_diag),
+            "categoria": A.categoria_retorno(o.tec_diag) if baixada else None, "evitada": bool(baixada) and evitada(o),
             "grupo": A.grupo_diagnostico(o.tec_diag) if baixada else None, "tec_diag": o.tec_diag, "tec_por": o.tec_por,
             "falta_agenda": falta_agenda(o), "contato_pendente": contato_pendente(o), "reagendar": reagendar(o, contatos),
             "observacao": (insatisfeito.observacao if insatisfeito else o.observacao) if o.resultado == "manter_insatisfeito" else None,

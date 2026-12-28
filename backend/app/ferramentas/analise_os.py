@@ -109,14 +109,37 @@ def categoria_retorno(diagnostico: str | None) -> str:
     return "sem_execucao" if re.search(r"^SEM EXECU|\bAUSENTE\b", p) else "com_intervencao"
 
 
-def sem_ir(diagnostico: str | None) -> bool:
-    """Encerrada sem o técnico ir ao local ("SEM EXECUÇÃO - ..."). Cliente ausente não entra: ele foi."""
-    p = plano(diagnostico)
-    return p.startswith("SEM EXECU") and "AUSENTE" not in p
+_EQUIPE_INTERNA = re.compile(r"\bN\d\b|MONITOR|COORDENA|GERENCIA|SUPERVIS|CENTRAL|\bCOP\b")
+
+
+def _partes_nome(nome: str | None) -> list[str]:
+    s = re.sub(r"\(.*?\)", " ", plano(nome))
+    return [p for p in re.split(r"[^A-Z]+", s) if p and p not in ("DE", "DA", "DO", "DOS", "DAS")]
+
+
+def mesmo_nome(a: str | None, b: str | None) -> bool:
+    """O IXC e o sistema abreviam diferente: "MARIA CLARA S" = "MARIA C S"."""
+    pa, pb = _partes_nome(a), _partes_nome(b)
+    return (len(pa) > 1 and len(pa) == len(pb) and pa[0] == pb[0]
+            and all(x == y or (len(x) == 1 and y.startswith(x)) or (len(y) == 1 and x.startswith(y)) for x, y in zip(pa, pb)))
+
+
+def da_equipe(executor: str | None, pessoas: list[tuple], abrem: set[str]) -> bool:
+    """Quem baixou no IXC é do suporte? Então o técnico não executou: visita evitada, seja qual for o diagnóstico.
+
+    pessoas = (nome, setor) do sistema. O técnico também tem cadastro (setor Ferramentas): quem decide é o setor.
+    abrem = nomes que abrem O.S. no IXC, para quem é do atendimento e está cadastrado aqui com outra abreviação.
+    Técnico terceirizado vem com a empresa entre parênteses e nunca é da equipe."""
+    if not executor or "(" in executor:
+        return False
+    setores = [setor for nome, setor in pessoas if mesmo_nome(executor, nome)]
+    if setores:
+        return any(_EQUIPE_INTERNA.search(plano(s)) for s in setores)
+    return plano(executor) in abrem
 
 
 _GRUPOS = [(n, re.compile(r)) for n, r in (
-    ("Auditoria", r"AUDITORIA"), ("Normalizado", r"NORMALIZ|SEM INTERVEN|IMPRODUTIV"), ("Cliente ausente", r"AUSENTE"), ("Sem execução", r"^SEM EXECU"),
+    ("Normalizado", r"NORMALIZ|SEM INTERVEN|IMPRODUTIV"), ("Auditoria", r"AUDITORIA"), ("Cliente ausente", r"AUSENTE"), ("Sem execução", r"^SEM EXECU"),
     ("Life Guard", r"LIFE ?GUARD|CAMERA"), ("Alarme", r"ALARME|SENSOR"), ("TV", r"\bSTB\b|\bTV\b|LIFE ?PLAY|CONTROLE REMOTO"),
     ("Cabo externo", r"FIBRA EXTERN|CABO.*EXTERNO"), ("Cabo interno", r"FIBRA INTERN|CABO.*INTERNO"), ("Conector", r"CONECTOR"),
     ("CTO / emenda", r"\bCTO\b|EMENDA|\bSPL\b"), ("Cabo de rede", r"CABO DE REDE"), ("Roteador", r"ROTEADOR|WI-?FI"), ("ONU", r"\bONU\b"), ("Fonte / energia", r"FONTE|NOBREAK|ENERGIA|TOMADA"))]

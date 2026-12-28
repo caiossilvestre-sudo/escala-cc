@@ -43,7 +43,7 @@
 .av-kpi { text-align: left; display: grid; align-content: start; gap: 3px; border: 1px solid var(--border); }
 .av-kpi:hover { border-color: var(--primary); }
 .av-kpi span { font-size: 12.5px; color: var(--text-muted); }
-.av-kpi strong { font-size: 27px; line-height: 1.25; } .av-kpi strong.ruim { color: var(--danger); }
+.av-kpi strong { font-size: 27px; line-height: 1.25; } .av-kpi strong.bom { color: #1F7A4D; }
 .av-kpi small { font-size: 14px; font-weight: 500; color: var(--text-muted); }
 .av-quadros { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; }
 .av-quadro { min-width: 0; } .av-quadro > .pp-dica { margin: 3px 0 10px; }
@@ -82,3 +82,14 @@
 .ao-pre .pp-dica { margin: 4px 0 0; }
 .ao-porque { color: var(--text-muted); } .ao-visao { margin: 6px 0 8px; line-height: 1.7; }
 .av-linha.junta { margin-top: 0; }
+
+/* Mesmo FTTH: chama a atenção até não haver mais caixa com O.S. repetida em aberto */
+.ft-chip.ao-alerta { border-color: var(--danger); color: var(--danger); animation: ao-pisca 1.2s ease-in-out infinite; }
+.ft-chip.ao-alerta .qtd { color: inherit; font-weight: 700; }
+.ft-chip.ao-alerta:hover, .ft-chip.ao-alerta:focus-visible, .ft-chip.ao-alerta.on { animation: none; background: var(--danger); color: white; }
+@keyframes ao-pisca { 0%, 100% { background: white; color: var(--danger); } 50% { background: var(--danger); color: white; } }
+@media (prefers-reduced-motion: reduce) { .ft-chip.ao-alerta { animation: none; background: var(--danger); color: white; } }
+.ao-linha { gap: 6px; margin-bottom: 8px; } .ao-linha.ao-situacoes { margin-bottom: 12px; }
+.ft-filtros.ao-linha input[type="search"] { flex: 1 1 150px; min-width: 0; }
+.ao-linha .ft-chip { padding: 0 10px; white-space: nowrap; } .ao-linha .ft-chip:disabled { opacity: .5; cursor: default; }
+.ao-situacoes { gap: 5px; } .ao-situacoes .ft-chip { padding: 0 8px; }
