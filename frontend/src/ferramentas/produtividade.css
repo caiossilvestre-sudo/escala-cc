@@ -39,3 +39,11 @@
 @media (max-width: 900px) { .pr-grade { grid-template-columns: minmax(0, 1fr); } }
 .pr-ponto { display: block; height: 14px; font-size: 10px; line-height: 14px; text-align: center; color: var(--primary-ink); }
 @media (max-width: 760px) { .pr-rotulo.some { visibility: hidden; } }
+.pr-pilha { width: 74%; display: flex; flex-direction: column-reverse; border-radius: 3px 3px 0 0; overflow: hidden; } .pr-pilha i { display: block; }
+.pr-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 12px; } .pr-kpis.cinco { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.pr-kpis b { display: block; font-family: 'Space Grotesk', sans-serif; font-size: 21px; line-height: 1.15; } .pr-kpis span { display: block; font-size: 12.5px; } .pr-kpis small { font-size: 12px; color: var(--text-muted); }
+.pr-cor.bom { color: #17744A; } .pr-cor.ruim { color: #A32E42; }
+.pr-linha.hora { grid-template-columns: 34px minmax(0, 1fr) auto; padding: 3px 0; } .pr-deitada { display: flex; height: 14px; border-radius: 4px; overflow: hidden; } .pr-deitada i { display: block; }
+.pr-valor { text-shadow: 0 0 3px white, 0 0 3px white, 0 0 3px white; }
+.pr-previa { white-space: pre-wrap; font: 13px/1.6 Inter, sans-serif; background: #F5F6F8; border-radius: 10px; padding: 12px 14px; margin: 10px 0 0; overflow-wrap: anywhere; }
+.pr-tabela .pr-pessoa { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-width: 175px; text-align: left; } .pr-tabela td:has(.pr-pessoa) { padding-block: 5px; } .pr-tabela tr:has(.pr-pessoa) td { vertical-align: middle; }

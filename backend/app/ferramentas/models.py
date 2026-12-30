@@ -399,3 +399,43 @@ class FtProdAnotacao(Base):
     autor_id = Column(String, ForeignKey("colaboradores.id"), nullable=False)
     aviso_id = Column(String, nullable=True)
     criado_em = Column(DateTime, default=datetime.utcnow)
+
+
+class FtProdAtendimento(Base):
+    """Um atendimento do Comunica (favorito "Enviar produtividade"). Do cliente fica só o código, que
+    é o que permite ver se ele voltou em 30 dias: sem nome, telefone ou conversa. 0/1 em vez de
+    booleano porque a tela só soma. Horários no fuso de São Paulo."""
+    __tablename__ = "ft_prod_atendimentos"
+    protocolo = Column(String, primary_key=True)
+    dia = Column(Date, nullable=False, index=True)
+    hora = Column(Integer, nullable=False)
+    inicio = Column(DateTime, nullable=False)
+    fim = Column(DateTime, nullable=True)
+    atendente = Column(String, nullable=True, index=True)   # como está no Comunica; ligado ao cadastro na leitura
+    canal = Column(String, nullable=False)                  # tel | wa (WhatsApp e webchat)
+    recebido = Column(Integer, nullable=False, default=0)   # 1 = o cliente abriu; 0 = o atendente abriu (ativo)
+    tecnico = Column(Integer, nullable=False, default=0)    # 1 = técnico ou instalador em campo
+    encerrado = Column(Integer, nullable=False, default=0)
+    com_motivo = Column(Integer, nullable=False, default=0)
+    avaliado = Column(Integer, nullable=False, default=0)
+    nota_boa = Column(Integer, nullable=False, default=0)   # 4 ou 5
+    espera = Column(Integer, nullable=True)                 # segundos na última fila
+    duracao = Column(Integer, nullable=True)                # segundos do atendimento
+    cliente = Column(String, nullable=True, index=True)     # código no IXC
+    assuntos = Column(Text, nullable=True)                  # motivos, sem os que não dizem o problema
+    suporte = Column(Integer, nullable=False, default=0)    # 1 = entra na conta do retorno em 30 dias
+    voltou_mesmo = Column(Integer, nullable=False, default=0)
+    voltou_outro = Column(Integer, nullable=False, default=0)
+
+
+class FtProdChamado(Base):
+    """Um chamado do grupo N2 do Zammad (favorito "Enviar produtividade"). Sem título, solicitante nem texto de
+    e-mail: só número, dono e tempos. Horários no fuso de São Paulo."""
+    __tablename__ = "ft_prod_chamados"
+    numero = Column(String, primary_key=True)
+    dia = Column(Date, nullable=False, index=True)
+    inicio = Column(DateTime, nullable=False)
+    dono = Column(String, nullable=True)                    # e-mail do responsável, o mesmo do cadastro
+    primeira = Column(Integer, nullable=True)               # segundos até a 1ª resposta (ou até fechar, se não houve resposta)
+    fechamento = Column(Integer, nullable=True)             # segundos até fechar
+    aberto = Column(Integer, nullable=False, default=0)

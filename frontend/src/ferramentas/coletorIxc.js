@@ -6,6 +6,7 @@ export const IXC = "https://ixc.life.net.br";
  * Antes de buscar, pergunta ao sistema o que falta (O.S. incompletas e última importação) e lê só isso.
  * As datas (últimos 5 dias) vêm do sistema e são postas no filtro da própria tela, sem salvar nada: não depende dos
  * filtros salvos da pessoa, que só entram se o IXC mudar o montador de filtros.
+ * Para não pesar: mostra só as colunas que lê e pede 100 linhas por página em vez de 25 (o IXC leva o mesmo tempo).
  * Só roda com o "ok" do sistema, que responde apenas ao usuário dono do script (ANALISE_OS_SCRIPT_USUARIO).
  * Entrega na aba do sistema que abriu o IXC; se ela fechou no meio, mostra um botão para abrir a prévia
  * (abrir antes jogaria o IXC para segundo plano, e a lista dele não carrega escondida).
@@ -28,11 +29,20 @@ function coletor(destino) {
   const menu = (n) => { const a = [...document.querySelectorAll("a")].filter((x) => x.textContent.trim() === "Ordens de serviço")[n]; if (!a) throw new Error("não achei o menu Ordens de serviço."); a.click(); };
   const b64 = async (blob) => { const r = new FileReader(); await new Promise((ok, no) => { r.onload = ok; r.onerror = no; r.readAsDataURL(blob); }); return String(r.result).split(",")[1]; };
 
+  // 100 linhas por página, só nas duas listas e só enquanto a busca roda. A tela continua contando de 25 em 25:
+  // por isso o fim da lista é pelo total de linhas lidas, e não pelo contador.
+  const enviar = XMLHttpRequest.prototype.send;
+  const abrirPedido = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function open(m, u, ...resto) { this.__lista = /su_oss_chamado|su_ticket/.test(String(u)); return abrirPedido.call(this, m, u, ...resto); };
+  XMLHttpRequest.prototype.send = function send(corpo) { return enviar.call(this, this.__lista && typeof corpo === "string" ? corpo.replace(/(^|&)rp=(\d\d?)(?=&|$)/, "$1rp=100") : corpo); };
+  const COL_OS = ["su_oss_chamado.id", "su_oss_chamado.status", "cliente.razao", "funcionarios.funcionario", "su_diagnostico.descricao", "su_oss_chamado.data_fechamento", "su_oss_chamado.id_ticket"];
+  const COL_AT = ["su_ticket.id", "cliente.razao", "su_oss_assunto.assunto", "su_ticket.data_criacao", "usuarios.nome"];
+
   const csv = (nome, cab, linhas) => ({ nome, blob: new Blob([[cab, ...linhas].map((l) => l.map((c) => `"${c.replace(/"/g, '""')}"`).join(";")).join("\r\n")], { type: "text/csv" }) });
   const posicao = (g) => { const m = /^(\d+)\s*-\s*(\d+)\s*\/\s*([\d.]+)$/.exec(g.querySelector(".pPageStat").textContent.trim()); return m && { de: +m[1], total: +m[3].replace(/\./g, "") }; };
   const linhasDe = (g, colunas) => [...g.querySelectorAll("tr.tableRow")].map((r) => colunas.map((n) => { const c = r.querySelector(`td[abbr="${n}"]`); return c ? c.textContent.trim() : ""; })).filter((l) => /^\d+$/.test(l[0]));
   /** Monta o filtro na tela ("personalizar" para datas) e aplica. Não salva. Devolve false se a tela não for a esperada. */
-  const filtrar = async (g, regras) => {
+  const filtrar = async (g, regras, colunas) => {
     const muda = (e, v) => { e.value = v; ["input", "change"].forEach((t) => e.dispatchEvent(new Event(t, { bubbles: true }))); };
     const aberto = () => [...document.querySelectorAll('nav.ixc-popovers[variant="gridFilters"]')].find((x) => x.offsetParent);
     const abrir = async () => { if (!aberto()) g.querySelector(".gridFiltersTriggerIcon").click(); const c = await ate(aberto, 8, "o filtro não abriu."); await espera(400); return c; };
@@ -56,6 +66,15 @@ function coletor(destino) {
         [...aberto().querySelectorAll(".filtersBox button")].find((b) => b.textContent.trim() === "OK").click();
         await ate(() => aberto() && aberto().querySelectorAll(".filterTag").length === i + 1, 5, "a condição não entrou.");
       }
+      try { // só as colunas usadas; vale até recarregar a página, sem salvar. Se faltar alguma, deixa todas
+        const lis = [...aberto().querySelectorAll("li.columnItem")];
+        const minhas = lis.filter((l) => colunas.includes(l.dataset.name));
+        if (colunas.every((n) => minhas.some((l) => l.dataset.name === n))) {
+          aberto().querySelector(".filtersColumnsListDisableAll").click();
+          await espera(200);
+          minhas.forEach((l) => { if (!l.querySelector(".fa-square-check")) l.querySelector(".checkboxIcon").click(); });
+        }
+      } catch (_) { /* a busca funciona com todas as colunas */ }
       const antes = posicao(g) && posicao(g).total;
       const inicio = Date.now();
       (await pega(".applyFiltersButton")).click();
@@ -90,7 +109,7 @@ function coletor(destino) {
     const g = await ate(() => [...document.querySelectorAll(".ixc-grids")].find((x) => x.querySelector('td[abbr="su_ticket.id"]') && posicao(x)), 40, "os atendimentos não abriram.");
     await espera(500);
     const antes = posicao(g).total;
-    const pronto = await filtrar(g, [["su_ticket.data_criacao", ">=", criado, true], ["su_oss_assunto.assunto", "~", "ST - "], ["su_ticket.id_wfl_processo", "!=", "0"]]); // sem processo não gera O.S.
+    const pronto = await filtrar(g, [["su_ticket.data_criacao", ">=", criado, true], ["su_oss_assunto.assunto", "~", "ST - "], ["su_ticket.id_wfl_processo", "!=", "0"]], COL_AT); // sem processo não gera O.S.
     // reserva, se o IXC mudar o montador: filtro salvo ou busca por assunto
     const abrir = !pronto && g.querySelector(".savedFiltersListTriggerIcon");
     if (abrir) { abrir.click(); await espera(900); }
@@ -114,10 +133,10 @@ function coletor(destino) {
     const limite = desde ? dia(desde) : new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - 2);
     const todos = new Map();
     for (let p = 0; p < 40; p += 1) {
-      const ls = linhasDe(g, ["su_ticket.id", "cliente.razao", "su_oss_assunto.assunto", "su_ticket.data_criacao", "usuarios.nome"]);
+      const ls = linhasDe(g, COL_AT);
       ls.forEach((l) => todos.set(l[0], l));
       diz(`vendo quem abriu: ${todos.size} atendimentos`);
-      if (!ls.length || dia(ls[ls.length - 1][3]) < limite || !(await proxima(g))) break;
+      if (!ls.length || dia(ls[ls.length - 1][3]) < limite || todos.size >= posicao(g).total || !(await proxima(g))) break;
     }
     return todos.size ? csv("ixc-atendimentos.csv", ["ID", "Cliente", "Assunto", "Criado em", "Usuário"], [...todos.values()]) : null;
   };
@@ -134,9 +153,9 @@ function coletor(destino) {
     }
     const g = await ate(achar, 20, "a lista de O.S. não carregou. Atualize a página do IXC (F5) e clique de novo.");
     const pos = () => posicao(g);
-    const linhas = () => linhasDe(g, ["su_oss_chamado.id", "su_oss_chamado.status", "cliente.razao", "funcionarios.funcionario", "su_diagnostico.descricao", "su_oss_chamado.data_fechamento", "su_oss_chamado.id_ticket"]);
+    const linhas = () => linhasDe(g, COL_OS);
     await ate(pos, 60, "a lista demorou demais.");
-    if (!(await filtrar(g, [["empresa_setor.setor", "~", "téc"], ["su_oss_chamado.data_fechamento", ">=", fechado, true]]))) {
+    if (!(await filtrar(g, [["empresa_setor.setor", "~", "téc"], ["su_oss_chamado.data_fechamento", ">=", fechado, true]], COL_OS))) {
       g.querySelector(".savedFiltersListTriggerIcon").click();
       const opcao = await ate(() => FILTROS.map((f) => [...document.querySelectorAll("li.gridFiltersDropdownListItem")].find((li) => li.textContent.trim() === f)).find(Boolean), 10, `não achei o filtro salvo "${FILTROS[0]}" nem "${FILTROS[1]}".`);
       opcao.click();
@@ -146,7 +165,9 @@ function coletor(destino) {
     const todas = new Map();
     for (let p = 0; p < 100; p += 1) {
       if (!p) await espera(500);
+      const lidas = todas.size;
       linhas().forEach((l) => todas.set(l[0], l));
+      if (p && todas.size === lidas) break; // passou do fim
       const { total } = pos();
       diz(`lendo diagnósticos: ${Math.min(todas.size, total)} de ${total}`);
       // a lista vem da O.S. mais nova para a mais antiga: para quando já passou de todas as que faltam
@@ -235,6 +256,8 @@ function coletor(destino) {
       if (!foi) { const nova = await botao("Abrir a prévia"); foi = nova ? await entregar(nova, arqs, 180) : false; }
       if (foi) diz("pronto! Volte para a aba do Suporte Técnico e confira a prévia."); else { baixar(arqs); diz("não consegui falar com a outra aba. Baixei os arquivos: arraste em Importar do IXC."); }
     } catch (e) { diz(`parou: ${e.message}`); }
+    XMLHttpRequest.prototype.send = enviar;
+    XMLHttpRequest.prototype.open = abrirPedido;
     window.__coletorOs = false;
     setTimeout(() => faixa.remove(), 12000);
   })();

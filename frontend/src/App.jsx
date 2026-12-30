@@ -93,6 +93,7 @@ const NAV_CUSTOS = { grupo: "Gestão de custos", itens: [
 const PROD_GESTAO = { id: "produtividade", label: "Produtividade", sub: [
   { id: "ft-produtividade", label: "Individual" },
   { id: "ft-produtividade-equipe", label: "Equipe" },
+  { id: "ft-produtividade-dados", label: "Atualizar dados", so: "ft.admin" },
 ] };
 const NAV_MINHA_PROD = { grupo: "Produtividade", itens: [{ id: "ft-produtividade", label: "Minha produtividade" }] };
 
@@ -148,7 +149,7 @@ function GrupoNav({ secao, activeTab, onIr }) {
 }
 
 const ROLE_LABEL = { admin: "Administrador", visualizador: "Visualizador (só leitura)", supervisor: "Supervisor", colaborador: "Colaborador", ferramentas: "Somente Ferramentas" };
-const TIPO_ICONE = { aniversario: "🎉", aniversario_trabalho: "🎊", mensal: "📅", semanal: "📌", cobranca: "⏰", passagem_entrada: "📋", produtividade_atualizacao: "📊" };
+const TIPO_ICONE = { aniversario: "🎉", aniversario_trabalho: "🎊", mensal: "📅", semanal: "📌", cobranca: "⏰", passagem_entrada: "📋", produtividade_atualizacao: "📊", produtividade_semana: "📈" };
 
 /** Mostra os avisos ainda não lidos assim que a pessoa loga — em vez de ela
  * precisar lembrar de abrir a aba "Avisos". Fica fora do <fieldset> pra
@@ -264,11 +265,12 @@ function Shell() {
 
   const navPerfil = isFerr ? [] : showAdminPages ? NAV_ADMIN : isSupervisor ? NAV_SUPERVISOR : NAV_COLAB;
   const gereProd = ft.tem("produtividade.gerenciar");
+  const prodGestao = { ...PROD_GESTAO, sub: PROD_GESTAO.sub.filter((i) => !i.so || ft.tem(i.so)) };
   const navBase = !ft.tem("produtividade.ver") ? navPerfil
     : !gereProd ? [...navPerfil, NAV_MINHA_PROD]
       : navPerfil.some((g) => g.grupo === "Gestão")
-        ? navPerfil.map((g) => (g.grupo === "Gestão" ? { ...g, itens: [...g.itens, PROD_GESTAO] } : g))
-        : [...navPerfil, { grupo: "Produtividade", itens: PROD_GESTAO.sub }];
+        ? navPerfil.map((g) => (g.grupo === "Gestão" ? { ...g, itens: [...g.itens, prodGestao] } : g))
+        : [...navPerfil, { grupo: "Produtividade", itens: prodGestao.sub }];
   // As telas de custos entram dentro do grupo "Gestão" (ou viram o grupo, se o perfil não tiver um).
   const nav = !custosOk ? navBase
     : navBase.some((g) => g.grupo === "Gestão")

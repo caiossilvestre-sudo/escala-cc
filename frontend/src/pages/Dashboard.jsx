@@ -39,7 +39,7 @@ function horasAteComecar(horaAtual, inicio) {
  * dela — sem ainda considerar folga/atestado/férias aprovados nesse dia.
  * Retorna null se ela simplesmente não trabalha nesse dia (folga do ciclo,
  * ou domingo/feriado sem plantão pra quem não é 12x36). */
-function turnoDoDia(c, dataStr, plantoes, diaEspecialNessaData) {
+function turnoDoDia(c, dataStr, plantoes, diaEspecialNessaData, escala) {
   const plantao = plantoes.find((p) => p.colaborador_id === c.id && p.data === dataStr);
   if (plantao) return { inicio: plantao.horario_inicio, fim: plantao.horario_fim, tipo: `Plantão — ${plantao.tipo || ""}` };
 
@@ -49,11 +49,15 @@ function turnoDoDia(c, dataStr, plantoes, diaEspecialNessaData) {
     return null; // folga do ciclo — feriado não muda nada pra essa equipe
   }
 
+  // escala 5x2 publicada: vale o código do dia, inclusive domingo e feriado
+  const codigo = escala[`${c.id}|${dataStr}`];
+  if (codigo) return codigo === "T" || codigo === "P" ? { inicio: c.horario_inicio, fim: c.horario_fim, tipo: c.equipe } : null;
+
   if (diaEspecialNessaData) return null; // domingo/feriado sem plantão, pra quem não é 12x36
   return { inicio: c.horario_inicio, fim: c.horario_fim, tipo: c.equipe };
 }
 
-function EmExpedienteAgora({ colaboradores, plantoes, solicitacoes, atestados, ferias, feriados }) {
+function EmExpedienteAgora({ colaboradores, plantoes, solicitacoes, atestados, ferias, feriados, escala }) {
   useRelogioVivo();
   const hoje = todayISO();
   const agora = new Date();
@@ -119,13 +123,15 @@ function EmExpedienteAgora({ colaboradores, plantoes, solicitacoes, atestados, f
       continue;
     }
 
-    // 3) Escala normal (segunda a sábado) — domingo e feriado só valem por
-    // plantão mesmo, já tratado acima.
-    if (diaEspecial) continue;
+    // 3) Escala 5x2 publicada manda no dia (trabalha no domingo com T, folga na
+    // semana com F). Sem escala lançada, vale a escala normal: segunda a sábado,
+    // e domingo e feriado só por plantão, já tratado acima.
+    const codigo = escala[`${c.id}|${hoje}`];
+    if (codigo ? codigo !== "T" && codigo !== "P" : diaEspecial) continue;
     if (!estaNoHorario(horaAtual, c.horario_inicio, c.horario_fim)) continue;
     const temFolga = solicitacoes.some((s) => s.colaborador_id === c.id && s.status === "aprovada" && s.data_solicitada === hoje);
     const temAtestado = atestados.some((a) => a.colaborador_id === c.id && rangeOverlapsDate(hoje, a.data_inicio, a.data_fim));
-    const temFerias = ferias.some((f) => f.colaborador_id === c.id && f.status === "aprovada" && rangeOverlapsDate(hoje, f.data_inicio, f.data_fim));
+    const temFerias = ferias.some((f) => f.colaborador_id === c.id && (f.status === "aprovada" || f.status === "enviado_rh") && rangeOverlapsDate(hoje, f.data_inicio, f.data_fim));
     if (temFolga || temAtestado || temFerias) continue;
     lista.push({ colaborador: c, inicio: c.horario_inicio, fim: c.horario_fim, tipo: c.equipe });
   }
@@ -138,7 +144,7 @@ function EmExpedienteAgora({ colaboradores, plantoes, solicitacoes, atestados, f
       </div>
       {diaEspecial && (
         <div className="info-box">
-          {feriadoHoje ? `Hoje é feriado (${feriadoHoje.nome})` : "Hoje é domingo"} — só quem está de plantão (ou no ciclo 12x36) aparece aqui, expediente normal não se aplica.
+          {feriadoHoje ? `Hoje é feriado (${feriadoHoje.nome})` : "Hoje é domingo"} — aparece quem está na escala 5x2 do dia, de plantão ou no ciclo 12x36.
         </div>
       )}
       {lista.length === 0 ? (
@@ -166,7 +172,7 @@ function EmExpedienteAgora({ colaboradores, plantoes, solicitacoes, atestados, f
   );
 }
 
-function ChegandoEmBreve({ colaboradores, plantoes, solicitacoes, atestados, ferias, feriados, janelaHoras = 2 }) {
+function ChegandoEmBreve({ colaboradores, plantoes, solicitacoes, atestados, ferias, feriados, escala, janelaHoras = 2 }) {
   useRelogioVivo();
   const hoje = todayISO();
   const agora = new Date();
@@ -179,7 +185,7 @@ function ChegandoEmBreve({ colaboradores, plantoes, solicitacoes, atestados, fer
   for (const c of colaboradores) {
     if (c.role === "admin") continue;
 
-    const turno = turnoDoDia(c, hoje, plantoes, diaEspecial);
+    const turno = turnoDoDia(c, hoje, plantoes, diaEspecial, escala);
     if (!turno) continue; // não trabalha hoje (folga do ciclo, ou dia sem plantão)
 
     // já está em expediente agora? então não é "chegando em breve", já chegou.
@@ -189,7 +195,7 @@ function ChegandoEmBreve({ colaboradores, plantoes, solicitacoes, atestados, fer
 
     const temFolga = solicitacoes.some((s) => s.colaborador_id === c.id && s.status === "aprovada" && s.data_solicitada === hoje);
     const temAtestado = atestados.some((a) => a.colaborador_id === c.id && rangeOverlapsDate(hoje, a.data_inicio, a.data_fim));
-    const temFerias = ferias.some((f) => f.colaborador_id === c.id && f.status === "aprovada" && rangeOverlapsDate(hoje, f.data_inicio, f.data_fim));
+    const temFerias = ferias.some((f) => f.colaborador_id === c.id && (f.status === "aprovada" || f.status === "enviado_rh") && rangeOverlapsDate(hoje, f.data_inicio, f.data_fim));
     if (temFolga || temAtestado || temFerias) continue;
 
     const faltam = horasAteComecar(horaAtual, turno.inicio);
@@ -238,6 +244,9 @@ export default function Dashboard({ onNavigate }) {
   const atestados = useApiList("/atestados");
   const ferias = useApiList("/ferias");
   const feriados = useApiList("/feriados");
+  // se a escala não carregar, os quadros seguem pela regra antiga
+  const escalaDias = useApiList(`/escala5x2/dias?de=${todayISO()}&ate=${todayISO()}`);
+  const escala = Object.fromEntries(escalaDias.data.filter((e) => e.status === "publicada").map((e) => [`${e.colaborador_id}|${e.data}`, e.codigo]));
 
   const loading = colaboradores.loading || plantoes.loading || solicitacoes.loading || atestados.loading || ferias.loading || feriados.loading;
   const error = colaboradores.error || plantoes.error || solicitacoes.error || atestados.error || ferias.error || feriados.error;
@@ -302,8 +311,8 @@ export default function Dashboard({ onNavigate }) {
               </button>
             </div>
 
-            <EmExpedienteAgora colaboradores={colaboradoresFiltrados} plantoes={plantoes.data} solicitacoes={solicitacoes.data} atestados={atestados.data} ferias={ferias.data} feriados={feriados.data} />
-            <ChegandoEmBreve colaboradores={colaboradoresFiltrados} plantoes={plantoes.data} solicitacoes={solicitacoes.data} atestados={atestados.data} ferias={ferias.data} feriados={feriados.data} />
+            <EmExpedienteAgora colaboradores={colaboradoresFiltrados} plantoes={plantoes.data} solicitacoes={solicitacoes.data} atestados={atestados.data} ferias={ferias.data} feriados={feriados.data} escala={escala} />
+            <ChegandoEmBreve colaboradores={colaboradoresFiltrados} plantoes={plantoes.data} solicitacoes={solicitacoes.data} atestados={atestados.data} ferias={ferias.data} feriados={feriados.data} escala={escala} />
 
             <div className="card" style={{ marginBottom: 16 }}>
               <div className="section-title">Plantões do mês</div>

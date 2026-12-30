@@ -311,6 +311,12 @@ def pendentes_teams(db: Session = Depends(get_db), _: None = Depends(_verificar_
     except Exception as e:
         db.rollback()
         print(f"[avisos] lembretes da passagem: {e}")
+    try:  # resumo da semana (Produtividade), só depois que os dados até domingo foram atualizados
+        from app.ferramentas.prod_atendimentos import gerar_resumos
+        gerar_resumos(db)
+    except Exception as e:
+        db.rollback()
+        print(f"[avisos] resumo da produtividade: {e}")
     pendentes = db.query(Aviso).filter(Aviso.teams_enviado.isnot(True)).all()
     resultado = []
     limite = datetime.utcnow() - timedelta(minutes=VALIDADE_LEMBRETE_INTERVALO_MIN)

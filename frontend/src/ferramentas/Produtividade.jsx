@@ -3,7 +3,7 @@ import { api } from "../api/client";
 import { ConfirmModal, ErrorBox, Spinner, Toast, TopBar } from "../components/UI";
 import { useToast } from "../lib/hooks";
 import { addDays, daysInMonth, formatBR, formatBRDia, monthLabel, shiftMonth, weekdayAbbrev } from "../lib/helpers";
-import { dataHora } from "./util";
+import { dataHora, num } from "./util";
 import "./produtividade.css";
 
 const AUS = { F: "Folga", FS: "FS", FÉR: "Férias", AT: "Atestado", TR: "Treinamento", SOL: "Folga pedida" };
@@ -14,6 +14,11 @@ const SIT = {
 const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 const pct = (a, b) => (b ? `${((100 * a) / b).toFixed(1).replace(".", ",")}%` : "—");
+const TIPOS = [["tel", "Telefone", "#2F6FE8"], ["wa", "WhatsApp", "#1E8E5A"], ["tec", "Técnicos", "#C98A2E"], ["ativos", "Feitos por ele(a)", "#7B818C"]];
+const somaAt = (a) => (a ? a.tel + a.wa + a.tec + a.ativos : 0);
+const porc = (v) => (v === null || v === undefined ? "—" : `${String(v).replace(".", ",")}%`);
+/** Segundos -> 45s, 2min05s, 14min, 1h20 */
+const tempo = (t) => (t === null || t === undefined ? "—" : t < 60 ? `${t}s` : t < 600 ? `${Math.floor(t / 60)}min${String(t % 60).padStart(2, "0")}s` : t < 3600 ? `${Math.floor(t / 60)}min` : t < 172800 ? `${Math.floor(t / 3600)}h${String(Math.floor((t % 3600) / 60)).padStart(2, "0")}` : `${dec(Math.round(t / 8640) / 10)} dias`);
 const dec = (v) => (v === null || v === undefined ? "—" : String(v).replace(".", ","));
 
 /** Período mostrado -> datas da consulta. O fim nunca passa de hoje. */
@@ -71,14 +76,14 @@ function Colunas({ itens, onAbrir }) {
       <div className="pr-colunas">
         {itens.map((i, k) => {
           const parado = i.ausencia && !i.valor;
-          const texto = `${i.titulo}: ${parado ? AUS[i.ausencia] : `${i.valor} O.S.`}${!parado && i.media ? `, média da equipe ${dec(i.media)}` : ""}${i.nota ? ", com anotação" : ""}`;
+          const texto = `${i.titulo}: ${parado ? AUS[i.ausencia] : `${i.partes ? `${num(i.valor)} atendimentos (${TIPOS.filter(([k]) => i.partes[k]).map(([k, n]) => `${n.toLowerCase()} ${i.partes[k]}`).join(", ")})` : `${i.valor} O.S.`}`}${!parado && i.media ? `, média da equipe ${dec(i.media)}` : ""}${i.nota ? ", com anotação" : ""}`;
           return (
             <button key={i.id} type="button" title={texto} aria-label={texto} aria-pressed={!!i.ativo} onClick={() => onAbrir(i.id)}>
               <div className="pr-area">
                 {parado ? <span className={`pr-aus ${i.ausencia}`}>{AUS[i.ausencia]}</span> : (
                   <>
-                    {i.valor > 0 && <span className="pr-valor">{i.valor}</span>}
-                    <span className="pr-barra" style={{ height: alt(i.valor) }} />
+                    {i.valor > 0 && <span className="pr-valor">{i.valor > 9999 ? `${Math.round(i.valor / 1000)}k` : i.valor}</span>}
+                    {i.partes ? <span className="pr-pilha">{TIPOS.map(([k, , cor]) => i.partes[k] > 0 && <i key={k} style={{ height: alt(i.partes[k]), background: cor }} />)}</span> : <span className="pr-barra" style={{ height: alt(i.valor) }} />}
                     {i.media > 0 && <span className="pr-media" style={{ bottom: alt(i.media) }} />}
                   </>
                 )}
@@ -90,29 +95,119 @@ function Colunas({ itens, onAbrir }) {
           );
         })}
       </div>
+      {itens.some((i) => i.partes) && <div className="pr-legenda" style={{ marginTop: 8 }}>{TIPOS.map(([k, n, cor]) => <span key={k}><i style={{ background: cor }} />{n}</span>)}</div>}
       <p className="pr-mudo" style={{ margin: "8px 0 0" }}>Linha tracejada: média por pessoa da equipe. ● marca dia com anotação. FS é folga sindicato.</p>
     </>
   );
 }
 
-const porDia = (dias, ativo) => dias.map((d) => ({ id: d.data, titulo: `${formatBR(d.data)}, ${weekdayAbbrev(d.data).toLowerCase()}`, rotulo: String(Number(d.data.slice(8))), valor: d.os, media: d.media, ausencia: d.ausencia, nota: d.nota, ativo: d.data === ativo }));
+const ZERO = { tel: 0, wa: 0, tec: 0, ativos: 0 };
+const mais = (a, b) => (b ? { tel: a.tel + b.tel, wa: a.wa + b.wa, tec: a.tec + b.tec, ativos: a.ativos + b.ativos } : a);
+/** Valor da barra: atendimentos (empilhados por canal) ou O.S. */
+const medida = (at, partes, os) => (at ? { valor: somaAt(partes), partes: partes || ZERO } : { valor: os });
 
-function porMes({ dias, meses: medias }, ativo) {
+const porDia = (dias, ativo, at) => dias.map((d) => ({ id: d.data, titulo: `${formatBR(d.data)}, ${weekdayAbbrev(d.data).toLowerCase()}`, rotulo: String(Number(d.data.slice(8))), ...medida(at, d.at, d.os), media: at ? d.at_media : d.media, ausencia: d.ausencia, nota: d.nota, ativo: d.data === ativo }));
+
+function porMes({ dias, meses: medias }, ativo, at) {
   const ano = dias[0].data.slice(0, 4);
   const meses = {};
   // os 12 meses aparecem sempre, mesmo os que ainda não têm dado
-  MESES.forEach((nome, i) => { const m = `${ano}-${String(i + 1).padStart(2, "0")}`; meses[m] = { id: `${m}-01`, titulo: monthLabel(m), rotulo: nome, valor: 0, fora: 0, nota: false, media: medias.find((x) => x.mes === m)?.media, ativo: m === ativo }; });
+  MESES.forEach((nome, i) => { const m = `${ano}-${String(i + 1).padStart(2, "0")}`; const md = medias.find((x) => x.mes === m); meses[m] = { id: `${m}-01`, titulo: monthLabel(m), rotulo: nome, os: 0, at: ZERO, fora: 0, nota: false, media: at ? md?.at_media : md?.media, ativo: m === ativo }; });
   dias.forEach((d) => {
-    const m = d.data.slice(0, 7);
-    meses[m].valor += d.os;
-    if (d.ausencia === "FÉR" || d.ausencia === "AT") meses[m].fora += 1;
-    if (d.nota) meses[m].nota = true;
+    const m = meses[d.data.slice(0, 7)];
+    m.os += d.os;
+    m.at = mais(m.at, d.at);
+    if (d.ausencia === "FÉR" || d.ausencia === "AT") m.fora += 1;
+    if (d.nota) m.nota = true;
   });
-  return Object.values(meses).map((m) => ({ ...m, extra: m.fora ? `-${m.fora}d` : "" }));
+  return Object.values(meses).map((m) => ({ ...m, ...medida(at, m.at, m.os), extra: m.fora ? `-${m.fora}d` : "" }));
 }
 
-/** Uma barra por ano, a partir do primeiro ano com O.S. */
-const porAno = (anos, ativo) => anos.map((d) => { const a = d.ini.slice(0, 4); return { id: `${a}-01-01`, titulo: a, rotulo: a, valor: d.os.abertas, media: d.media?.abertas, nota: d.anotacoes.length > 0, ativo: a === ativo }; });
+/** Uma barra por ano, a partir de 2026. */
+const porAno = (anos, ativo, at) => anos.map((d) => { const a = d.ini.slice(0, 4); return { id: `${a}-01-01`, titulo: a, rotulo: a, ...medida(at, d.dias.reduce((t, x) => mais(t, x.at), ZERO), d.os.abertas), media: at ? d.atend?.media_total : d.media?.abertas, nota: d.anotacoes.length > 0, ativo: a === ativo }; });
+
+/** Números do Comunica no período: WhatsApp, telefone, satisfação, motivo, retorno e técnicos. */
+function Atendimentos({ d }) {
+  const { eu, equipe, meta } = d.atend;
+  const bom = (v, m, menor) => (v === null || v === undefined || !m ? "" : (menor ? v <= m : v >= m) ? " bom" : " ruim");
+  const canal = (nome, k, prazo) => (
+    <div className="card">
+      <h3 className="pr-titulo">{nome}: {num(eu[k].n)}</h3>
+      {k === "wa" && <p className="pr-mudo" style={{ margin: 0 }}>Inclui o webchat.</p>}
+      <div className="pr-kpis">
+        <div><b>{tempo(eu[k].tme)}</b><span>TME · espera</span><small>equipe {tempo(equipe[k].tme)}</small></div>
+        <div><b>{tempo(eu[k].tma)}</b><span>TMA · atendimento</span><small>equipe {tempo(equipe[k].tma)}</small></div>
+        <div><b>{porc(eu[k].no_prazo)}</b><span>atendido em até {prazo}</span><small>{meta[k] ? `meta ${meta[k]}% · ` : ""}equipe {porc(equipe[k].no_prazo)}</small></div>
+      </div>
+    </div>
+  );
+  const v = eu.volta;
+  return (
+    <>
+      <div className="pr-grade">{canal("WhatsApp", "wa", "5 min")}{canal("Telefone", "tel", "60 s")}</div>
+      <div className="card" style={{ marginTop: 16 }}>
+        <h3 className="pr-titulo">Qualidade</h3>
+        <div className="pr-kpis cinco">
+          <div><b className={`pr-cor${bom(eu.satisfacao, meta.sat)}`}>{porc(eu.satisfacao)}</b><span>satisfação do cliente</span><small>{meta.sat ? `meta ${meta.sat}% · ` : ""}{plural(eu.avaliacoes, "avaliação", "avaliações")} · equipe {porc(equipe.satisfacao)}</small></div>
+          <div><b className={`pr-cor${bom(eu.motivo, meta.motivo)}`}>{porc(eu.motivo)}</b><span>encerrado com motivo</span><small>meta {meta.motivo}% · equipe {porc(equipe.motivo)}</small></div>
+          <div><b className={`pr-cor${v.base_fechada === v.base ? bom(v.mesmo, meta.volta, true) : ""}`}>{porc(v.mesmo)}</b><span>cliente voltou em 30 dias, mesmo assunto</span><small>{meta.volta ? `meta até ${meta.volta}% · ` : ""}equipe {porc(equipe.volta.mesmo)}</small></div>
+          <div><b>{porc(v.outro)}</b><span>cliente voltou em 30 dias, outro assunto</span><small>sem meta · equipe {porc(equipe.volta.outro)}</small></div>
+          <div><b>{num(eu.tecnicos.n)}</b><span>atendimentos a técnicos</span><small>TMA {tempo(eu.tecnicos.tma)}</small></div>
+        </div>
+        {v.base > v.base_fechada && <p className="pr-mudo" style={{ margin: "10px 0 0" }}>Retorno ainda parcial: os 30 dias só estão completos para atendimentos até {formatBR(d.atend.fechado_ate)}. {v.base_fechada ? `Só com os completos: ${porc(v.mesmo_fechado)} no mesmo assunto.` : "Por enquanto não entra nos pontos."}</p>}
+      </div>
+    </>
+  );
+}
+
+/** Chamados do N2. O tempo por ligação e WhatsApp é o TMA do Comunica: o Zammad só registra e-mail. */
+function Zammad({ d }) {
+  const { eu, equipe, meta } = d.zammad;
+  const a = d.atend?.eu;
+  return (
+    <div className="card" style={{ marginTop: 16 }}>
+      <h3 className="pr-titulo">Chamados do Zammad: {num(eu.n)}</h3>
+      <p className="pr-mudo" style={{ margin: 0 }}>Conta para o responsável, no dia da abertura. Dados até {formatBR(d.zammad.ate)}.</p>
+      <div className="pr-kpis cinco">
+        <div><b className={`pr-cor${eu.no_prazo === null ? "" : eu.no_prazo >= meta ? " bom" : " ruim"}`}>{porc(eu.no_prazo)}</b><span>1ª tratativa em até 4 h</span><small>meta {meta}% · equipe {porc(equipe.no_prazo)}</small></div>
+        <div><b>{tempo(eu.primeira)}</b><span>tempo típico até a 1ª tratativa</span><small>equipe {tempo(equipe.primeira)}</small></div>
+        <div><b>{tempo(eu.fechamento)}</b><span>tempo típico até fechar</span><small>equipe {tempo(equipe.fechamento)}</small></div>
+        <div><b>{num(eu.abertos)}</b><span>ainda abertos</span><small>{equipe.media === null ? "" : `média de chamados por pessoa: ${dec(equipe.media)}`}</small></div>
+      </div>
+      {a && <p className="pr-mudo" style={{ margin: "12px 0 0" }}>Tempo por tipo de tratativa: WhatsApp {tempo(a.wa.tma)} · ligação {tempo(a.tel.tma)} · chamado {tempo(eu.fechamento)} até fechar. No chamado o prazo corre dia e noite.</p>}
+    </div>
+  );
+}
+
+const faixa = (n) => (n >= 90 ? ["Destaque", "aprovada"] : n >= 80 ? ["No caminho", "pendente"] : ["Precisa de apoio", "rejeitada"]);
+
+function Pontos({ p, tipo }) {
+  if (!p) return <div className="card"><h3 className="pr-titulo">Pontos</h3><div className="empty">Sem pontuação neste período. No Monitoramento, os pontos começam quando o PRTG entrar.</div></div>;
+  const [nome, cor] = faixa(p.total);
+  return (
+    <div className="card">
+      <h3 className="pr-titulo">Pontos: {p.total} de 100 <span className={`pill ${cor}`}>{nome}</span></h3>
+      <p className="pr-mudo" style={{ margin: "0 0 8px" }}>{p.posicao}ª posição de {p.de} no setor · média da equipe {p.media}.{tipo !== "mes" && " A posição que vale é a do mês."}</p>
+      {p.itens.map((i) => (
+        <div key={i.nome} className="pr-linha" title={i.regra}><span>{i.nome}<br /><small className="pr-mudo">{i.regra}</small></span><div className="pr-trilho"><i style={{ width: `${i.feito === null ? 0 : (100 * i.feito) / i.peso}%` }} /></div><b>{i.feito === null ? "sem dado" : `${dec(i.feito)} de ${i.peso}`}</b></div>
+      ))}
+      <p className="pr-mudo" style={{ margin: "8px 0 0" }}>Item sem dado sai da conta. Folga, férias e atestado não tiram pontos.</p>
+    </div>
+  );
+}
+
+function Horas({ horas }) {
+  if (!horas.length) return <div className="card"><h3 className="pr-titulo">Hora a hora</h3><div className="empty">Nenhum atendimento no período.</div></div>;
+  const max = Math.max(...horas.map(somaAt));
+  return (
+    <div className="card">
+      <h3 className="pr-titulo">Hora a hora</h3>
+      {horas.map((h) => (
+        <div key={h.hora} className="pr-linha hora" title={TIPOS.filter(([k]) => h[k]).map(([k, n]) => `${n}: ${h[k]}`).join(", ")}><span>{String(h.hora).padStart(2, "0")}h</span><div className="pr-deitada">{TIPOS.map(([k, , cor]) => h[k] > 0 && <i key={k} style={{ width: `${(100 * h[k]) / max}%`, background: cor }} />)}</div><b>{num(somaAt(h))}</b></div>
+      ))}
+    </div>
+  );
+}
 
 function QuadroOs({ d }) {
   const { os, lista } = d;
@@ -193,12 +288,14 @@ function Individual({ base, pessoa, setPessoa, tipo, dia, abrir, controles, show
   const anos = [];
   for (let a = 2026; a <= Number(base.hoje.slice(0, 4)); a += 1) anos.push(String(a));
   const janela = useVarios(tipo === "ano" ? anos.map((a) => url(...intervalo("ano", `${a}-01-01`, base.hoje))) : [url(...intervalo(tipo === "dia" ? "mes" : "ano", dia, base.hoje))], versao);
+  const [modo, setModo] = useState("at"); // o que o gráfico mostra
   const mudou = useCallback(() => setVersao((v) => v + 1), []);
   if (erro) return <ErrorBox error={erro} />;
   if (!d) return <Spinner />;
-  const { os, media } = d;
+  const { os, media, atend } = d;
+  const at = !!atend && modo === "at";
   const hojeAus = tipo === "dia" ? d.dias[0]?.ausencia : null;
-  const doGrafico = !janela?.length ? null : tipo === "ano" ? porAno(janela, dia.slice(0, 4)) : tipo === "mes" ? porMes(janela[0], dia.slice(0, 7)) : porDia(janela[0].dias, dia);
+  const doGrafico = !janela?.length ? null : tipo === "ano" ? porAno(janela, dia.slice(0, 4), at) : tipo === "mes" ? porMes(janela[0], dia.slice(0, 7), at) : porDia(janela[0].dias, dia, at);
   const eq = (v, sufixo = "") => (media && v !== null && v !== undefined ? `equipe ${dec(v)}${sufixo}` : "");
   return (
     <>
@@ -218,6 +315,7 @@ function Individual({ base, pessoa, setPessoa, tipo, dia, abrir, controles, show
           </div>
         </div>
         <div className="pr-nums">
+          {atend && <div><b>{num(atend.eu.total)}</b><span>atendimentos</span><small>{atend.media_total ? `equipe ${dec(atend.media_total)}` : ""}</small></div>}
           <div><b>{os.abertas}</b><span>O.S. abertas</span><small>{eq(media?.abertas)}</small></div>
           <div><b>{os.situacoes.evitada}</b><span>visitas evitadas</span><small>{eq(media?.evitadas)}</small></div>
           <div><b>{os.situacoes.mantida}</b><span>visitas mantidas</span></div>
@@ -226,10 +324,16 @@ function Individual({ base, pessoa, setPessoa, tipo, dia, abrir, controles, show
         </div>
       </div>
       <div className="card" style={{ marginTop: 16 }}>
-        <h3 className="pr-titulo">{tipo === "ano" ? "O.S. abertas por ano" : tipo === "mes" ? `O.S. abertas por mês em ${dia.slice(0, 4)}` : `O.S. abertas por dia em ${monthLabel(dia.slice(0, 7))}`}</h3>
-        <p className="pr-mudo" style={{ margin: 0 }}>{tipo === "ano" ? "Clique no ano para ver o resumo dele." : tipo === "mes" ? "Clique no mês para ver o resumo dele. Em azul, os dias de férias ou atestado." : "Clique no dia para ver o resumo dele."} O histórico de O.S. começa em {formatBR(d.inicio_os)}.</p>
+        <div className="pr-topo">
+          <h3 className="pr-titulo">{at ? "Atendimentos" : "O.S. abertas"} {tipo === "ano" ? "por ano" : tipo === "mes" ? `por mês em ${dia.slice(0, 4)}` : `por dia em ${monthLabel(dia.slice(0, 7))}`}</h3>
+          {atend && <div className="ft-seg" role="group" aria-label="O que o gráfico mostra">{[["at", "Atendimentos"], ["os", "O.S."]].map(([k, l]) => <button key={k} type="button" className={modo === k ? "on" : ""} aria-pressed={modo === k} onClick={() => setModo(k)}>{l}</button>)}</div>}
+        </div>
+        <p className="pr-mudo" style={{ margin: 0 }}>{tipo === "ano" ? "Clique no ano para ver o resumo dele." : tipo === "mes" ? "Clique no mês para ver o resumo dele. Em azul, os dias de férias ou atestado." : "Clique no dia para ver o resumo dele."} {at ? `Dados do Comunica até ${formatBR(atend.ate)}.` : `O histórico de O.S. começa em ${formatBR(d.inicio_os)}.`}</p>
         {doGrafico ? <Colunas itens={doGrafico} onAbrir={abrir} /> : <Spinner />}
       </div>
+      {atend && <Atendimentos d={d} />}
+      {d.zammad && <Zammad d={d} />}
+      {atend && <div className="pr-grade"><Pontos p={atend.pontos} tipo={tipo} /><Horas horas={atend.horas} /></div>}
       <div className="pr-grade">
         <QuadroOs key={`${pessoa}${ini}${fim}`} d={d} />
         <div className="card">
@@ -264,22 +368,23 @@ function Equipe({ base, tipo, dia, abrir, controles, showToast }) {
           <div key={s} className="card" style={{ marginBottom: 16 }}>
             <h3 className="pr-titulo">{s}</h3>
             <div className="ft-tabela-wrap"><table className="pr-tabela">
-              <thead><tr><th>Pessoa</th><th className="n">Dias trab.</th><th>Ausências</th><th className="n">O.S. abertas</th><th className="n">Evitadas</th><th className="n">Mantidas</th><th className="n">Sem análise</th><th className="n">Erradas</th><th className="n">Faltou informação</th></tr></thead>
+              <thead><tr><th>Pessoa</th><th className="n">Dias trab.</th><th>Ausências</th>{d.comunica_ate && <><th className="n">WhatsApp</th><th className="n">Telefone</th><th className="n">Técnicos</th><th className="n">Satisfação</th><th className="n">Com motivo</th><th className="n">Voltou, mesmo assunto</th><th className="n">Pontos</th></>}{d.zammad_ate && s !== "N1" && <><th className="n">Chamados</th><th className="n">Tratados em 4 h</th></>}<th className="n">O.S. abertas</th><th className="n">Evitadas</th><th className="n">Mantidas</th><th className="n">Sem análise</th><th className="n">Erradas</th><th className="n">Faltou informação</th></tr></thead>
               <tbody>{gente.map((p) => (
-                <tr key={p.id}><td><button type="button" className="ft-link" onClick={() => abrir(p.id)}>{p.nome}</button></td><td className="n">{p.ausencias.T}</td><td>{aus(p.ausencias)}</td><td className="n">{p.os.abertas}</td><td className="n">{p.os.situacoes.evitada}</td><td className="n">{p.os.situacoes.mantida}</td><td className="n">{p.os.situacoes.nao_analisada}</td>
+                <tr key={p.id}><td><button type="button" className="btn btn-ghost btn-sm pr-pessoa" title="Abrir a produtividade individual" onClick={() => abrir(p.id)}>{p.nome}<span aria-hidden="true">›</span></button></td><td className="n">{p.ausencias.T}</td><td>{aus(p.ausencias)}</td>{d.comunica_ate && <><td className="n">{num(p.atend.wa.n)}</td><td className="n">{num(p.atend.tel.n)}</td><td className="n">{num(p.atend.tecnicos.n)}</td><td className="n">{porc(p.atend.satisfacao)}</td><td className="n">{porc(p.atend.motivo)}</td><td className="n">{porc(p.atend.volta.mesmo)}{p.atend.volta.base > p.atend.volta.base_fechada && "*"}</td><td className="n"><b>{p.pontos ?? "—"}</b></td></>}{d.zammad_ate && s !== "N1" && <><td className="n">{p.zammad?.n ?? 0}</td><td className="n">{porc(p.zammad?.no_prazo)}</td></>}<td className="n">{p.os.abertas}</td><td className="n">{p.os.situacoes.evitada}</td><td className="n">{p.os.situacoes.mantida}</td><td className="n">{p.os.situacoes.nao_analisada}</td>
                   <td className="n">{p.os.erradas}{p.os.avaliadas > 0 && ` de ${p.os.avaliadas}`}</td><td className="n">{p.os.com_falta}{p.os.conferidas > 0 && ` (${pct(p.os.com_falta, p.os.conferidas)})`}</td></tr>
               ))}</tbody>
             </table></div>
           </div>
         );
       })}
+      {d && d.comunica_ate && <p className="pr-mudo">* Retorno parcial: os 30 dias só estão completos para atendimentos até {formatBR(d.fechado_ate)}. Comunica atualizado até {formatBR(d.comunica_ate)}.</p>}
       {d && d.sem_quem_abriu > 0 && <p className="pr-mudo">{plural(d.sem_quem_abriu, "O.S. do período está", "O.S. do período estão")} sem "quem abriu" e não entra{d.sem_quem_abriu === 1 ? "" : "m"} na conta de ninguém. A importação do IXC preenche.</p>}
       {d && d.sem_vinculo.length > 0 && (
         <details className="card">
-          <summary style={{ cursor: "pointer", fontWeight: 600 }}>Nomes do IXC sem pessoa correspondente ({d.sem_vinculo.length})</summary>
+          <summary style={{ cursor: "pointer", fontWeight: 600 }}>Nomes do IXC, do Comunica e do Zammad sem pessoa correspondente ({d.sem_vinculo.length})</summary>
           <p className="pr-mudo">Pode ser gente de outro setor. Se for da sua equipe com o nome abreviado diferente, escolha a pessoa.</p>
           {d.sem_vinculo.map((v) => (
-            <div key={v.nome} className="pr-linha"><span>{v.nome} ({v.n} O.S.)</span>
+            <div key={v.nome} className="pr-linha"><span>{v.nome} ({num(v.n)})</span>
               <select aria-label={`Pessoa de ${v.nome}`} value="" onChange={(e) => vincular(v.nome, e.target.value)}><option value="">Não é da equipe</option>{base.pessoas.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}</select><span /></div>
           ))}
         </details>
