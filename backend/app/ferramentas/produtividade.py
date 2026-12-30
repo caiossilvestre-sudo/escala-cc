@@ -22,7 +22,8 @@ CHAVE_NOMES = "produtividade_nomes_ixc"     # {"NOME NO IXC": colaborador_id}, q
 INICIO_OS = date(2026, 12, 23)              # antes disso a Análise de O.S. não existia
 
 FOLGAS = {"F", "FC", "FE", "OFF"}           # aparecem como "Folga"; FS, FÉR, AT, TR e SOL têm nome próprio
-SITUACOES = ("evitada", "resolvida", "mantida", "massiva", "em_analise", "resolvida_foi", "nao_analisada")
+SITUACOES = ("evitada", "resolvida", "mantida", "massiva", "em_analise", "resolvida_foi", "nao_analisada",
+             "tecnico_foi", "foi_normal", "sem_diagnostico")  # os três últimos: histórico, sem análise
 
 
 def setor(equipe: str | None) -> str | None:
@@ -140,9 +141,11 @@ def ler_os(db: Session, ini: date, fim: date) -> list[dict]:
     """O.S. de suporte abertas no período, com quem abriu já ligado ao cadastro."""
     from app.ferramentas.routes_analise_os import _evitada
     linhas = [o for o in db.query(FtOsAnalise).filter(FtOsAnalise.data_abertura >= max(ini, INICIO_OS), FtOsAnalise.data_abertura <= fim) if A.e_suporte(o.nomenclatura)]
-    dono = ligar_nomes(db, {o.abertura_por for o in linhas if o.abertura_por})
+    from app.ferramentas import prod_os
+    antes = prod_os.ler(db, ini, min(fim, INICIO_OS - timedelta(days=1))) if ini < INICIO_OS else []
+    dono = ligar_nomes(db, {o.abertura_por for o in linhas if o.abertura_por} | {o["por"] for o in antes if o["por"]})
     evitada = _evitada(db)
-    out = []
+    out = [{**o, "colaborador_id": dono.get(o["por"])} for o in antes]
     for o in linhas:
         nivel, falta = _pre(o.abertura_desc, o.abertura_motivo or o.nomenclatura)
         out.append({
@@ -152,6 +155,11 @@ def ler_os(db: Session, ini: date, fim: date) -> list[dict]:
             "conferida": nivel in ("completa", "falta"), "falta": list(falta) if nivel == "falta" else [],
         })
     return out
+
+
+def inicio_os(db: Session) -> date:
+    from app.ferramentas import prod_os
+    return prod_os.INICIO if _config(db, prod_os.CHAVE_ATE) else INICIO_OS
 
 
 def resumo_os(lista: list[dict]) -> dict:

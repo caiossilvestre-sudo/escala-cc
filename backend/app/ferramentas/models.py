@@ -439,3 +439,15 @@ class FtProdChamado(Base):
     primeira = Column(Integer, nullable=True)               # segundos até a 1ª resposta (ou até fechar, se não houve resposta)
     fechamento = Column(Integer, nullable=True)             # segundos até fechar
     aberto = Column(Integer, nullable=False, default=0)
+
+
+class FtProdOs(Base):
+    """O.S. do IXC de antes da Análise de O.S. (01/01 a 22/12/2026), importada uma vez para completar o ano na
+    Produtividade. Sem cliente: só número, dia, motivo, quem abriu, quem baixou e o diagnóstico."""
+    __tablename__ = "ft_prod_os"
+    os_id = Column(String, primary_key=True)
+    dia = Column(Date, nullable=False, index=True)
+    por = Column(String, nullable=True)
+    motivo = Column(String, nullable=True)
+    executor = Column(String, nullable=True)
+    diagnostico = Column(String, nullable=True)

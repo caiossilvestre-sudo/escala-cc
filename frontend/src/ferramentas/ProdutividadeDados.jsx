@@ -3,7 +3,7 @@ import { api } from "../api/client";
 import { ConfirmModal, ErrorBox, Spinner, Toast, TopBar } from "../components/UI";
 import { useToast } from "../lib/hooks";
 import { addDays, formatBR } from "../lib/helpers";
-import { COMUNICA, ZAMMAD, atalhoFavorito, codigoFavorito } from "./coletorProdutividade";
+import { COMUNICA, IXC, ZAMMAD, atalhoFavorito, codigoFavorito } from "./coletorProdutividade";
 import { dataHora, num } from "./util";
 import "./produtividade.css";
 
@@ -13,6 +13,7 @@ const LOTE = 1000;
 const FONTES = {
   [COMUNICA]: { id: "comunica", nome: "Comunica", itens: "atendimentos", campos: 13, quem: 10, url: `${COMUNICA}/analytics/customer-service` },
   [ZAMMAD]: { id: "zammad", nome: "Zammad", itens: "chamados", campos: 6, quem: 5, url: `${ZAMMAD}/#ticket/view/all_open` },
+  [IXC]: { id: "ixc", nome: "IXC", itens: "O.S.", campos: 7, quem: 3, url: `${IXC}/adm.php` },
 };
 const mesDe = (iso) => new Date(new Date(iso).getTime() - 3 * 3600e3).toISOString().slice(0, 7);
 const mesBR = (m) => m.split("-").reverse().join("/");
@@ -32,10 +33,10 @@ export default function ProdutividadeDados() {
   const [sobre, setSobre] = useState(false);
   const plano = useRef(null);
 
-  const carregar = useCallback(() => api.get(`${B}/dados`).then((r) => { setD(r); plano.current = r.pode_script ? { [COMUNICA]: { de: r.comunica.de, ate: r.comunica.ate }, [ZAMMAD]: { de: r.zammad.de, ate: r.zammad.ate } } : null; setErro(""); }).catch((e) => setErro(e.message)), []);
+  const carregar = useCallback(() => api.get(`${B}/dados`).then((r) => { setD(r); plano.current = r.pode_script ? { [COMUNICA]: { de: r.comunica.de, ate: r.comunica.ate }, [ZAMMAD]: { de: r.zammad.de, ate: r.zammad.ate }, [IXC]: { de: r.ixc.de, ate: r.ixc.ate } } : null; setErro(""); }).catch((e) => setErro(e.message)), []);
   useEffect(() => { carregar(); api.get(`${B}/pessoas`).then((r) => setPessoas(r.pessoas)).catch(() => {}); }, [carregar]);
 
-  // só aceita mensagem vinda do Comunica ou do Zammad e só abre a prévia: quem grava é a pessoa
+  // só aceita mensagem vinda do Comunica, do Zammad ou do IXC e só abre a prévia: quem grava é a pessoa
   useEffect(() => {
     let ultimo = null;
     const ouvir = (e) => {
@@ -98,7 +99,7 @@ export default function ProdutividadeDados() {
       const linhas = x.linhas.filter((l) => Array.isArray(l) && l.length === fonte.campos);
       if (!linhas.length) throw new Error("formato");
       // um buraco no meio passaria despercebido, porque o sistema guarda só até que dia está completo
-      if (x.de > d[fonte.id].de && (d[fonte.id].primeira || x.de > addDays(d[fonte.id].importado_ate, 1))) { setErro(`Este arquivo começa em ${formatBR(x.de)}, mas falta desde ${formatBR(d[fonte.id].de)}. Clique em "Buscar no ${fonte.nome}" para abrir com o período certo.`); return; }
+      if (fonte.id !== "ixc" && x.de > d[fonte.id].de && (d[fonte.id].primeira || x.de > addDays(d[fonte.id].importado_ate, 1))) { setErro(`Este arquivo começa em ${formatBR(x.de)}, mas falta desde ${formatBR(d[fonte.id].de)}. Clique em "Buscar no ${fonte.nome}" para abrir com o período certo.`); return; }
       setLote({ fonte, de: x.de, ate: x.ate, linhas });
     } catch (_) { setErro('Não reconheci este arquivo. Use o que o favorito "Enviar produtividade" baixou.'); }
   };
@@ -127,13 +128,13 @@ export default function ProdutividadeDados() {
           <div className="info-box" style={{ display: "block" }}>
             <b>Prévia do {lote.fonte.nome}: {num(lote.linhas.length)} {lote.fonte.itens}, de {formatBR(lote.de)} a {formatBR(lote.ate)}.</b> Nada foi gravado ainda.
             <div style={{ margin: "6px 0" }}>{conta.meses.map(([m, n]) => `${mesBR(m)}: ${num(n)}`).join(" · ")}</div>
-            <div>{lote.fonte.id === "comunica" ? `${num(conta.gente)} atendentes · ${num(conta.sem)} sem motivo` : `${num(conta.gente)} responsáveis · ${num(conta.sem)} sem responsável`}</div>
+            <div>{lote.fonte.id === "comunica" ? `${num(conta.gente)} atendentes · ${num(conta.sem)} sem motivo` : lote.fonte.id === "ixc" ? `${num(conta.gente)} pessoas abriram · ${num(conta.sem)} sem quem abriu` : `${num(conta.gente)} responsáveis · ${num(conta.sem)} sem responsável`}</div>
             {passo ? <div style={{ marginTop: 10 }}><div className="pr-trilho"><i style={{ width: `${(100 * passo.feito) / passo.de}%` }} /></div><span role="status">{passo.texto}: {num(passo.feito)} de {num(passo.de)}. Não feche esta aba.</span></div>
               : <div style={{ marginTop: 10, display: "flex", gap: 8 }}><button type="button" className="btn btn-primary" onClick={gravar}>Gravar</button><button type="button" className="btn btn-ghost" onClick={() => setLote(null)}>Descartar</button></div>}
           </div>
         )}
         <div className="card">
-          {Object.values(FONTES).map((f) => {
+          {Object.values(FONTES).filter((f) => f.id !== "ixc").map((f) => {
             const x = d[f.id];
             return (
               <div key={f.id} className="pr-topo" style={{ marginBottom: 14, alignItems: "center" }}>
@@ -150,7 +151,7 @@ export default function ProdutividadeDados() {
             </label>
           )}
           {!d.pode_script ? <p className="pr-mudo">Só o usuário autorizado no servidor faz esta busca.</p> : (
-            <details className="ao-atalho" open={d.comunica.primeira}><summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 13 }}>Como instalar o favorito (uma vez só, serve para os dois)</summary>
+            <details className="ao-atalho" open={d.comunica.primeira}><summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 13 }}>Como instalar o favorito (uma vez só, serve para todos)</summary>
               <ol style={{ fontSize: 13, lineHeight: 1.7 }}>
                 <li>Mostre a barra de favoritos (Ctrl+Shift+B) e <b>arraste este botão para ela</b>: <a ref={favorito} className="btn btn-primary btn-sm" draggable onClick={(e) => { e.preventDefault(); showToast("Não clique: arraste para a barra de favoritos."); }}>Enviar produtividade</a></li>
                 <li>Se não der para arrastar, <button type="button" className="ft-link" onClick={() => copiar(atalhoFavorito(), "Atalho copiado.")}>copie o atalho</button> e cole no endereço de um favorito novo.</li>
@@ -175,6 +176,10 @@ export default function ProdutividadeDados() {
             <h3 className="pr-titulo">Outras fontes</h3>
             <div className="pr-linha" style={{ gridTemplateColumns: "1fr auto" }}><span><b>IXC</b> · O.S., pela Análise de O.S.</span><span>{d.ixc_em ? dataHora(d.ixc_em) : "sem importação"}</span></div>
             <div className="pr-linha" style={{ gridTemplateColumns: "1fr auto" }}><span><b>PRTG</b> · alarmes</span><span className="pr-mudo">a construir</span></div>
+            <h3 className="pr-titulo" style={{ marginTop: 18 }}>O.S. de 2026, antes da Análise</h3>
+            <p className="pr-mudo">Completa o ano com as O.S. do IXC de {formatBR(d.ixc.de)} a {formatBR(d.ixc.ate)}: quantas cada um abriu, o motivo e o desfecho. É uma vez só.</p>
+            <p style={{ fontSize: 13 }}>{d.ixc.importado_ate ? <span className="pill aprovada">Completo · {num(d.ixc.registros)} O.S.</span> : "Leva cerca de 20 minutos. A aba do IXC precisa ficar na tela."}</p>
+            {d.pode_script && <button type="button" className={`btn ${d.ixc.importado_ate ? "btn-ghost" : "btn-primary"}`} disabled={!!passo} onClick={() => abrir(FONTES[IXC])}>{d.ixc.importado_ate ? "Buscar de novo" : "Buscar as O.S. de 2026"}</button>}
             <h3 className="pr-titulo" style={{ marginTop: 18 }}>Clientes com muitos pontos</h3>
             <p className="pr-mudo">Órgãos públicos e outros clientes com vários pontos ligam por problemas diferentes e distorcem o retorno em 30 dias. Os códigos do IXC listados aqui ficam fora dessa conta.</p>
             {multi === null ? <p style={{ fontSize: 13 }}>{d.multiponto.length ? d.multiponto.join(", ") : "Nenhum código."} <button type="button" className="ft-link" onClick={() => setMulti(d.multiponto.join(", "))}>Editar</button></p> : (

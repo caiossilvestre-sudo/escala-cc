@@ -2,14 +2,15 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import { ConfirmModal, ErrorBox, Spinner, Toast, TopBar } from "../components/UI";
 import { useToast } from "../lib/hooks";
-import { addDays, daysInMonth, formatBR, formatBRDia, monthLabel, shiftMonth, weekdayAbbrev } from "../lib/helpers";
+import { addDays, daysInMonth, formatBR, monthLabel, shiftMonth, weekdayAbbrev } from "../lib/helpers";
 import { dataHora, num } from "./util";
 import "./produtividade.css";
 
 const AUS = { F: "Folga", FS: "FS", FÉR: "Férias", AT: "Atestado", TR: "Treinamento", SOL: "Folga pedida" };
 const SIT = {
   evitada: ["Visita evitada", "#2F6FE8"], resolvida: ["Resolvida, falta baixar", "#7FA6F2"], mantida: ["Visita mantida", "#37393E"], massiva: ["Rede ou massiva", "#A32E42"],
-  em_analise: ["Em análise", "#8A6A3A"], resolvida_foi: ["Resolvida, mas o técnico foi", "#C98A2E"], nao_analisada: ["Não passou pela análise", "#7B818C"],
+  em_analise: ["Em análise", "#8A6A3A"], resolvida_foi: ["Resolvida, mas o técnico foi", "#B5651D"], nao_analisada: ["Não passou pela análise", "#7B818C"],
+  tecnico_foi: ["Técnico foi", "#4A5160"], foi_normal: ["Técnico foi e estava normal", "#C98A2E"], sem_diagnostico: ["Sem diagnóstico", "#A9AFB9"],
 };
 const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
@@ -216,7 +217,7 @@ function QuadroOs({ d }) {
   return (
     <div className="card">
       <h3 className="pr-titulo">O.S. abertas: {os.abertas}</h3>
-      <p className="pr-mudo" style={{ margin: 0 }}>Vem da Análise de O.S. O histórico começa em {formatBR(d.inicio_os)}.</p>
+      <p className="pr-mudo" style={{ margin: 0 }}>{d.ini < d.inicio_analise && d.inicio_os < d.inicio_analise ? `Até ${formatBR(addDays(d.inicio_analise, -1))} vem do IXC: quantidade, motivo e desfecho, sem conferência da abertura. Depois, da Análise de O.S.` : `Vem da Análise de O.S. O histórico começa em ${formatBR(d.inicio_os)}.`}</p>
       {!os.abertas ? <div className="empty">Nenhuma O.S. aberta no período.</div> : (
         <>
           <div className="pr-faixa">{presentes.map((k) => <i key={k} title={`${SIT[k][0]}: ${os.situacoes[k]}`} style={{ width: `${(100 * os.situacoes[k]) / os.abertas}%`, background: SIT[k][1] }}>{os.situacoes[k]}</i>)}</div>
@@ -224,7 +225,7 @@ function QuadroOs({ d }) {
           <button type="button" className="ft-link" style={{ marginTop: 12 }} aria-expanded={aberta} onClick={() => setAberta((a) => !a)}>{aberta ? "Esconder a lista" : "Ver a lista de O.S."}</button>
           {aberta && (
             <div className="ft-tabela-wrap"><table className="pr-tabela"><thead><tr><th>O.S.</th><th>Aberta em</th><th>Motivo</th><th>Situação</th><th>O que faltou</th></tr></thead>
-              <tbody>{lista.map((o) => <tr key={o.os_id}><td className="mono">{o.os_id}</td><td>{formatBRDia(o.dia)}</td><td>{o.motivo || "—"}</td><td>{SIT[o.situacao][0]}{o.errada && <><br /><span className="pill rejeitada">Aberta errada</span></>}</td><td>{o.falta.join("; ") || "—"}</td></tr>)}</tbody></table></div>
+              <tbody>{lista.map((o) => <tr key={o.os_id}><td className="mono">{o.os_id}</td><td>{formatBR(o.dia)}</td><td>{o.motivo || "—"}</td><td>{SIT[o.situacao][0]}{o.errada && <><br /><span className="pill rejeitada">Aberta errada</span></>}</td><td>{o.falta.join("; ") || "—"}</td></tr>)}</tbody></table></div>
           )}
         </>
       )}
@@ -319,6 +320,7 @@ function Individual({ base, pessoa, setPessoa, tipo, dia, abrir, controles, show
           <div><b>{os.abertas}</b><span>O.S. abertas</span><small>{eq(media?.abertas)}</small></div>
           <div><b>{os.situacoes.evitada}</b><span>visitas evitadas</span><small>{eq(media?.evitadas)}</small></div>
           <div><b>{os.situacoes.mantida}</b><span>visitas mantidas</span></div>
+          {os.situacoes.tecnico_foi + os.situacoes.foi_normal > 0 && <div><b>{num(os.situacoes.foi_normal)}</b><span>técnico foi e estava normal</span><small>{pct(os.situacoes.foi_normal, os.situacoes.foi_normal + os.situacoes.tecnico_foi)} das visitas feitas</small></div>}
           <div><b>{os.erradas}</b><span>abertas erradas</span><small>{os.avaliadas ? `${pct(os.erradas, os.avaliadas)} de ${os.avaliadas} avaliadas` : "nenhuma avaliada"}{media?.erradas_pct != null && ` · ${eq(media.erradas_pct, "%")}`}</small></div>
           <div><b>{os.com_falta}</b><span>faltou informação</span><small>{os.conferidas ? `${pct(os.com_falta, os.conferidas)} de ${os.conferidas} conferidas` : "nenhuma conferida"}{media?.falta_pct != null && ` · ${eq(media.falta_pct, "%")}`}</small></div>
         </div>
@@ -338,7 +340,7 @@ function Individual({ base, pessoa, setPessoa, tipo, dia, abrir, controles, show
         <QuadroOs key={`${pessoa}${ini}${fim}`} d={d} />
         <div className="card">
           <h3 className="pr-titulo">O que mais faltou na abertura</h3>
-          <p className="pr-mudo" style={{ margin: "0 0 8px" }}>Pela pré-análise automática. Uma O.S. pode ter mais de um item.</p>
+          <p className="pr-mudo" style={{ margin: "0 0 8px" }}>Pela pré-análise automática. Uma O.S. pode ter mais de um item.{d.ini < d.inicio_analise && ` Só há conferência a partir de ${formatBR(d.inicio_analise)}.`}</p>
           {!os.o_que_faltou.length ? <div className="empty">Nada faltando no período.</div> : os.o_que_faltou.map((f) => (
             <div key={f.texto} className="pr-linha"><span>{f.texto}</span><div className="pr-trilho"><i style={{ width: `${(100 * f.n) / os.o_que_faltou[0].n}%` }} /></div><b>{f.n}</b></div>
           ))}

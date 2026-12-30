@@ -1,11 +1,14 @@
 export const COMUNICA = "https://comunica.life.net.br";
 export const ZAMMAD = "https://zammad.life.net.br";
+export const IXC = "https://ixc.life.net.br";
 
 /**
- * Roda DENTRO da página do Comunica ou do Zammad, quando a pessoa clica no favorito "Enviar produtividade".
+ * Roda DENTRO da página do Comunica, do Zammad ou do IXC, quando a pessoa clica no favorito "Enviar produtividade".
  * Só leitura, com o login de quem clicou. O período vem do sistema. Quem grava é só o usuário autorizado no servidor.
  * Comunica: a mesma consulta da tela Análises > Atendimentos, mês a mês e fila a fila, só com as 13 colunas usadas.
  * Zammad: a busca de chamados do grupo N2, 100 por vez. Usa número, estado, datas e e-mail do responsável; não abre e-mail.
+ * IXC: só o histórico de O.S. de antes da Análise. Filtra as listas de Atendimentos e de O.S. da própria tela, mês a mês,
+ * 500 linhas por página, e junta as duas pelo número do atendimento. Nada é salvo nem alterado no IXC.
  * Nada de nome, telefone ou conversa do cliente sai daqui. O Zammad entrega na aba do sistema; o Comunica bloqueia isso,
  * então baixa um arquivo, que a pessoa solta na tela. Nos dois, abre a prévia e só grava quando ela confirma. Precisa ser uma função fechada: vira texto no favorito.
  */
@@ -19,7 +22,9 @@ function coletor(destino) {
   const faixa = document.createElement("div");
   faixa.style.cssText = "position:fixed;z-index:2147483647;left:50%;top:12px;transform:translateX(-50%);background:#2B2D31;color:#fff;font:600 14px sans-serif;padding:12px 18px;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.4);max-width:80vw";
   document.body.appendChild(faixa);
-  const noZammad = window.location.host.startsWith("zammad");
+  const fonte = ["zammad", "ixc"].find((x) => window.location.host.startsWith(x)) || "comunica";
+  const noZammad = fonte === "zammad";
+  const itens = { zammad: "chamados", ixc: "O.S.", comunica: "atendimentos" }[fonte];
   const diz = (t) => { faixa.textContent = `Suporte Técnico: ${t}`; };
   const seg = (s) => { let t = 0; let achou = false; const re = /(\d+)\s*([dhms])/g; let m = re.exec(s || ""); while (m) { achou = true; t += +m[1] * { d: 86400, h: 3600, m: 60, s: 1 }[m[2]]; m = re.exec(s); } return achou ? t : null; };
   const lista = (v) => (Array.isArray(v) ? v : v ? [v] : []).join("|");
@@ -84,6 +89,81 @@ function coletor(destino) {
     }
     return [...linhas.values()];
   };
+  const lerIxc = async (plano) => {
+    // guarda na página o que já leu: se parar no meio, clicar de novo continua do mês em que parou
+    const g0 = window.__prIxc = window.__prIxc || { quem: new Map(), os: new Map(), feitos: new Set() };
+    const ate = async (f, s, erro) => { for (let i = 0; i < s * 4; i += 1) { const v = f(); if (v) return v; await espera(250); } throw new Error(erro); };
+    const enviar = XMLHttpRequest.prototype.send;
+    const abrirPedido = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function open(m, u, ...resto) { this.__lista = /su_oss_chamado|su_ticket/.test(String(u)); return abrirPedido.call(this, m, u, ...resto); };
+    XMLHttpRequest.prototype.send = function send(c) { return enviar.call(this, this.__lista && typeof c === "string" ? c.replace(/(^|&)rp=(\d\d?)(?=&|$)/, "$1rp=500") : c); };
+    const pos = (g) => { const m = /^(\d+)\s*-\s*(\d+)\s*\/\s*([\d.]+)$/.exec(g.querySelector(".pPageStat").textContent.trim()); return m && { de: +m[1], total: +m[3].replace(/\./g, "") }; };
+    const muda = (e, v) => { e.value = v; ["input", "change"].forEach((t) => e.dispatchEvent(new Event(t, { bubbles: true }))); };
+    const painel = () => [...document.querySelectorAll('nav.ixc-popovers[variant="gridFilters"]')].find((x) => x.offsetParent);
+    const pega = (sel) => ate(() => painel() && [...painel().querySelectorAll(sel)].find((e) => e.offsetParent), 5, `o filtro do IXC mudou (${sel}).`);
+    const marcas = () => [...painel().querySelectorAll(".filterTag")].map((t) => t.textContent).join();
+    const listar = async (menu, regras, colunas, rotulo) => {
+      const achar = () => [...document.querySelectorAll(".ixc-grids")].find((x) => x.querySelector(`td[abbr="${colunas[0]}"]`) && x.querySelector(".pPageStat") && pos(x));
+      if (!achar()) { const a = [...document.querySelectorAll("a")].find((x) => x.textContent.trim() === menu); if (!a) throw new Error(`não achei o menu ${menu}.`); a.click(); }
+      const g = await ate(achar, 60, `a lista ${menu} não carregou. Atualize a página do IXC (F5) e clique de novo.`);
+      const abrir = async () => { if (!painel()) g.querySelector(".gridFiltersTriggerIcon").click(); await ate(painel, 8, "o filtro não abriu."); await espera(400); };
+      await espera(500);
+      await abrir();
+      if (painel().querySelector(".filterTag")) { painel().querySelector(".resetFiltersButton").click(); await espera(1500); await ate(() => pos(g), 60, "a lista não voltou."); await abrir(); }
+      if (painel().querySelector(".filterTag")) throw new Error("não consegui limpar o filtro.");
+      for (const [campo, sinal, valor, data] of regras) {
+        const antes = marcas();
+        muda(await pega(".filterFieldSelector"), campo);
+        await espera(500);
+        if (data) { muda(await pega(".consultaSelect"), "personalizar"); muda(await pega(".dataPersonalizadaSelect"), sinal); muda(await pega(".dataPersonalizadaInput"), valor); } else { muda(await pega(".operatorSelect"), sinal); muda(await pega(".consultaInput"), valor); }
+        await espera(200);
+        [...painel().querySelectorAll(".filtersBox button")].find((b) => b.textContent.trim() === "OK").click();
+        await ate(() => painel() && marcas() !== antes, 5, "a condição do filtro não entrou.");
+      }
+      const lis = [...painel().querySelectorAll("li.columnItem")].filter((l) => colunas.includes(l.dataset.name));
+      if (colunas.every((c) => lis.some((l) => l.dataset.name === c))) { painel().querySelector(".filtersColumnsListDisableAll").click(); await espera(200); lis.forEach((l) => { if (!l.querySelector(".fa-square-check")) l.querySelector(".checkboxIcon").click(); }); }
+      const tinha = pos(g).total;
+      const inicio = Date.now();
+      (await pega(".applyFiltersButton")).click();
+      await espera(1000);
+      await ate(() => pos(g) && (pos(g).total !== tinha || (tinha <= 20000 && Date.now() - inicio > 15000)), 90, "o filtro não respondeu.");
+      await espera(500);
+      if (pos(g).total > 20000) throw new Error("o filtro do IXC não valeu.");
+      const todas = new Map();
+      for (let p = 0; p < 60; p += 1) {
+        const antes = todas.size;
+        [...g.querySelectorAll("tr.tableRow")].forEach((r) => { const l = colunas.map((c) => { const x = r.querySelector(`td[abbr="${c}"]`); return x ? x.textContent.trim() : ""; }); if (/^\d+$/.test(l[0])) todas.set(l[0], l); });
+        diz(`lendo ${rotulo}: ${todas.size} de ${pos(g).total}. ${g0.os.size} O.S. prontas. Deixe esta aba na tela.`);
+        if (todas.size >= pos(g).total || (p && todas.size === antes)) break;
+        const { de } = pos(g);
+        g.querySelector(".pPageButtons .fa-forward").click();
+        await espera(400);
+        await ate(() => pos(g) && pos(g).de !== de, 90, "a lista parou de responder.");
+        await espera(500);
+      }
+      if (todas.size < pos(g).total) throw new Error(`${rotulo} veio incompleto (${todas.size} de ${pos(g).total}).`);
+      return [...todas.values()];
+    };
+    const dia = (t) => new Date(t).toISOString().slice(0, 10).split("-").reverse().join("/");
+    try {
+      for (const [ini, fim] of partes(plano.de, plano.ate)) {
+        const mes = `${mesBr(ini)}-${dia(fim)}`;
+        for (let vez = 1; !g0.feitos.has(mes); vez += 1) {
+          try {
+            const quem = await listar("Atendimentos", [["su_ticket.data_criacao", ">=", dia(ini), true], ["su_ticket.data_criacao", "<", dia(fim), true], ["su_oss_assunto.assunto", "~", "ST - "], ["su_ticket.id_wfl_processo", "!=", "0"]], ["su_ticket.id", "su_oss_assunto.assunto", "usuarios.nome"], `quem abriu em ${mesBr(ini)}`);
+            quem.forEach(([id, assunto, nome]) => g0.quem.set(id, [assunto, nome]));
+            const oss = await listar("Ordens de serviço", [["empresa_setor.setor", "~", "téc"], ["su_oss_chamado.data_abertura", ">=", dia(ini), true], ["su_oss_chamado.data_abertura", "<", dia(fim), true]], ["su_oss_chamado.id", "su_oss_chamado.status", "su_oss_chamado.data_abertura", "funcionarios.funcionario", "su_diagnostico.descricao", "su_oss_chamado.id_ticket"], `O.S. de ${mesBr(ini)}`);
+            oss.forEach(([id, status, abertura, executor, diagnostico, ticket]) => {
+              const q = g0.quem.get(ticket); const d = /^(\d\d)\/(\d\d)\/(\d{4})/.exec(abertura);
+              if (q && d) g0.os.set(id, [id, status, `${d[3]}-${d[2]}-${d[1]}T12:00:00Z`, q[1] || null, executor || null, diagnostico || null, q[0] || null]);
+            });
+            g0.feitos.add(mes);
+          } catch (e) { if (vez >= 3) throw new Error(`${e.message} Já li ${g0.feitos.size} meses: clique no favorito de novo, sem atualizar a página, para continuar.`); await espera(4000); }
+        }
+      }
+    } finally { XMLHttpRequest.prototype.send = enviar; XMLHttpRequest.prototype.open = abrirPedido; }
+    return [...g0.os.values()];
+  };
   const conversar = async (janela, envio, resposta, segundos) => {
     let dado = null;
     const ouvir = (e) => { if (e.origin === destino && e.data && e.data.tipo === resposta) dado = e.data; };
@@ -121,16 +201,16 @@ function coletor(destino) {
     let some = 15000;
     try {
       diz("vendo o que falta…");
-      const janela = noZammad && window.opener && !window.opener.closed ? window.opener : null;
+      const janela = fonte !== "comunica" && window.opener && !window.opener.closed ? window.opener : null;
       const plano = (janela && await conversar(janela, { tipo: "pr-plano" }, "pr-plano-ok", 6)) || await periodo();
-      const linhas = await (noZammad ? lerZammad(plano) : lerComunica(plano));
+      const linhas = await ({ zammad: lerZammad, ixc: lerIxc, comunica: lerComunica }[fonte])(plano);
       if (!linhas.length) throw new Error("não veio nada no período.");
-      const quantos = `${linhas.length.toLocaleString("pt-BR")} ${noZammad ? "chamados" : "atendimentos"} lidos`;
+      const quantos = `${linhas.length.toLocaleString("pt-BR")} ${itens} lidos`;
       const id = String(Date.now());
       if (janela) diz("entregando na tela Atualizar dados…");
       const ok = janela && (await conversar(janela, { tipo: "pr-dados", id, de: plano.de, ate: plano.ate, linhas }, "pr-recebido", 1) || await conversar(janela, { tipo: "pr-chegou", id }, "pr-recebido", 60));
       if (ok) diz(`pronto! ${quantos}. Volte para o Suporte Técnico e confira a prévia.`);
-      else { baixar({ fonte: noZammad ? "zammad" : "comunica", de: plano.de, ate: plano.ate, linhas }); diz(`pronto! ${quantos}. O arquivo foi baixado: solte ele na tela Atualizar dados do Suporte Técnico.`); some = 60000; }
+      else { baixar({ fonte, de: plano.de, ate: plano.ate, linhas }); diz(`pronto! ${quantos}. O arquivo foi baixado: solte ele na tela Atualizar dados do Suporte Técnico.`); some = 60000; }
     } catch (e) { diz(`parou: ${e.message}`); some = 30000; }
     window.__coletorAt = false;
     setTimeout(() => faixa.remove(), some);

@@ -21,6 +21,7 @@ from app.db.session import get_db
 from app.escala5x2.regras import TRABALHA
 from app.ferramentas import analise_os as A
 from app.ferramentas import prod_atendimentos as AT
+from app.ferramentas import prod_os as HO
 from app.ferramentas import prod_zammad as ZM
 from app.ferramentas import produtividade as PR
 from app.ferramentas.models import FtProdAnotacao
@@ -147,15 +148,17 @@ def individual(ini: date, fim: date, colaborador_id: str | None = None, db: Sess
         for r in _por_dia(linhas):
             if AT.total(r):
                 dia_time[r["dia"]].append(AT.total(r))
+    atendeu = {(i, r["dia"]) for i, ls in por.items() for r in ls if AT.total(r)}
+    comeco = PR.inicio_os(db)
     notas = _anotacoes(db, alvo.id, ini, fim, _gestor(user))
     com_nota = {n["data"] for n in notas}
     dias, d = [], ini
     while d <= fim:
-        # divide por quem trabalhou no dia, pela escala ou porque abriu O.S.
-        trabalharam = sum(1 for i in ids if cods.get((i, d)) in TRABALHA or (i, d) in abriu)
+        # divide por quem trabalhou no dia: pela escala, porque abriu O.S. ou porque atendeu
+        trabalharam = sum(1 for i in ids if cods.get((i, d)) in TRABALHA or (i, d) in abriu or (i, d) in atendeu)
         cod = cods.get((alvo.id, d))
         dias.append({"data": d, "ausencia": PR.ausencia(cod), "sem_escala": cod is None, "os": por_dia.get(d, 0), "nota": d in com_nota,
-                     "media": round(do_time[d] / trabalharam, 1) if trabalharam and d >= PR.INICIO_OS else None, "at": _barra(meus.get(d)),
+                     "media": round(do_time[d] / trabalharam, 1) if trabalharam and d >= comeco else None, "at": _barra(meus.get(d)),
                      "at_media": round(sum(dia_time[d]) / len(dia_time[d]), 1) if dia_time[d] else None})
         d += timedelta(days=1)
     # média do mês = O.S. do setor no mês / quem abriu alguma no mês (sem nomes)
@@ -166,10 +169,10 @@ def individual(ini: date, fim: date, colaborador_id: str | None = None, db: Sess
         meses.append({"mes": m, "media": media_mes["abertas"] if media_mes else None, "at_media": round(sum(at_mes) / len(at_mes), 1) if at_mes else None})
     # sem escala lançada (antes de 14/12/2026), o dia com atendimento vale como trabalhado
     bloco_zam, zam = _zammad(db, alvo, time, ini, fim)
-    aus = PR.contar_ausencias(cods.get((alvo.id, x["data"])) or ("T" if x["at"] else None) for x in dias)
+    aus = PR.contar_ausencias(cods.get((alvo.id, x["data"])) or ("T" if x["at"] or x["os"] else None) for x in dias)
     return {
         "pessoa": {"id": alvo.id, "nome": alvo.nome, "setor": PR.setor(alvo.equipe), "horario": f"{alvo.horario_inicio} às {alvo.horario_fim}", "escala": alvo.escala_tipo},
-        "ini": ini, "fim": fim, "inicio_os": PR.INICIO_OS, "gestor": _gestor(user), "liberada": PR.liberada(db),
+        "ini": ini, "fim": fim, "inicio_os": comeco, "inicio_analise": PR.INICIO_OS, "gestor": _gestor(user), "liberada": PR.liberada(db),
         "ausencias": aus, "atend": _atend(db, alvo, por, ini, fim, zam), "zammad": bloco_zam,
         "dias": dias, "meses": meses, "os": PR.resumo_os(minhas), "media": PR.media_os(oss, ids),
         "lista": [{k: o[k] for k in ("os_id", "dia", "motivo", "situacao", "errada", "falta")} for o in sorted(minhas, key=lambda o: o["dia"], reverse=True)[:200]],
@@ -185,6 +188,7 @@ def equipe(ini: date, fim: date, db: Session = Depends(get_db), user: Colaborado
     n_dias = (fim - ini).days + 1
     todos = PR.medidos(db)
     por = AT.da_equipe(db, todos, ini, fim)
+    abriu = {(o["colaborador_id"], o["dia"]) for o in oss}
     ch, ch_fora = ZM.ler(db, ini, fim)
     zam = {i: ZM.resumo(cs) for i, cs in ch.items()}
     dias_at = {i: {r["dia"] for r in ls if AT.total(r)} for i, ls in por.items()}
@@ -193,7 +197,7 @@ def equipe(ini: date, fim: date, db: Session = Depends(get_db), user: Colaborado
         do_setor = {c.id for c in todos if PR.setor(c.equipe) == s}
         placar |= AT.placar(s, {i: ls for i, ls in por.items() if i in do_setor}, zam)
     saida = [{"id": c.id, "nome": c.nome, "setor": PR.setor(c.equipe),
-              "ausencias": PR.contar_ausencias(cods.get((c.id, d)) or ("T" if d in dias_at.get(c.id, ()) else None) for d in (ini + timedelta(days=k) for k in range(n_dias))),
+              "ausencias": PR.contar_ausencias(cods.get((c.id, d)) or ("T" if d in dias_at.get(c.id, ()) or (c.id, d) in abriu else None) for d in (ini + timedelta(days=k) for k in range(n_dias))),
               "atend": AT.resumo(AT.juntar(por.get(c.id, []))), "zammad": zam.get(c.id), "pontos": placar[c.id]["total"] if c.id in placar else None,
               "os": PR.resumo_os([o for o in oss if o["colaborador_id"] == c.id])} for c in gente]
     fora = Counter(o["por"] for o in oss if o["por"] and not o["colaborador_id"])
@@ -202,7 +206,7 @@ def equipe(ini: date, fim: date, db: Session = Depends(get_db), user: Colaborado
         for r in AT.somar(db, ini, fim, [n for n, i in dono.items() if not i], por=("atendente",)):
             fora[r["atendente"]] += AT.total(r)
         fora.update(ch_fora)
-    return {"ini": ini, "fim": fim, "pessoas": saida, "inicio_os": PR.INICIO_OS, "comunica_ate": AT.ate(db), "zammad_ate": ZM.ate(db), "fechado_ate": AT.corte(db),
+    return {"ini": ini, "fim": fim, "pessoas": saida, "inicio_os": PR.inicio_os(db), "comunica_ate": AT.ate(db), "zammad_ate": ZM.ate(db), "fechado_ate": AT.corte(db),
             "sem_quem_abriu": sum(1 for o in oss if not o["por"]),
             "sem_vinculo": [{"nome": n, "n": q} for n, q in fora.most_common(40)] if user.role == "admin" else []}
 
@@ -304,7 +308,7 @@ def dados(db: Session = Depends(get_db), user: Colaborador = Depends(ADMIN)):
     seg = fim + timedelta(days=1)
     enviados = db.query(Aviso).filter(Aviso.tipo == "produtividade_semana", Aviso.data == seg).count()
     ixc = ultima_importacao(db)
-    return {"pode_script": pode_script(user), "hoje": hoje, "comunica": {**AT.plano(db), "importado_ate": AT.ate(db), "registros": db.query(AT.At).count()}, "zammad": {**ZM.plano(db), "importado_ate": ZM.ate(db), "registros": db.query(ZM.Ch).count()}, "ixc_em": ixc["em"] if ixc else None,
+    return {"pode_script": pode_script(user), "hoje": hoje, "comunica": {**AT.plano(db), "importado_ate": AT.ate(db), "registros": db.query(AT.At).count()}, "zammad": {**ZM.plano(db), "importado_ate": ZM.ate(db), "registros": db.query(ZM.Ch).count()}, "ixc": {**HO.plano(), "importado_ate": PR._config(db, HO.CHAVE_ATE), "registros": db.query(HO.Os).count()}, "ixc_em": ixc["em"] if ixc else None,
             "liberada": PR.liberada(db), "envio": PR._config(db, AT.CHAVE_ENVIO) == "1", "semana": {"ini": ini, "fim": fim, "falta": AT.falta_para_enviar(db, hoje), "enviados": enviados, "pessoas": len(PR.medidos(db))},
             "multiponto": sorted(AT.multiponto(db), key=int)}
 
@@ -355,6 +359,16 @@ def zammad_lote(body: LoteIn, db: Session = Depends(get_db), user: Colaborador =
 @router.post("/zammad/concluir")
 def zammad_concluir(body: ConcluirIn, request: Request, db: Session = Depends(get_db), user: Colaborador = Depends(exigir_script_prod)):
     return _concluir(db, request, user, body, "zammad", ZM.CHAVE_ATE, ZM.ate(db))
+
+
+@router.post("/ixc/lote")
+def ixc_lote(body: LoteIn, db: Session = Depends(get_db), user: Colaborador = Depends(exigir_script_prod)):
+    return HO.gravar_lote(db, body.linhas)
+
+
+@router.post("/ixc/concluir")
+def ixc_concluir(body: ConcluirIn, request: Request, db: Session = Depends(get_db), user: Colaborador = Depends(exigir_script_prod)):
+    return _concluir(db, request, user, body, "ixc", HO.CHAVE_ATE, None)
 
 
 class EnvioIn(BaseModel):
