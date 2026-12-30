@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import { ConfirmModal, ErrorBox, Spinner, Toast, TopBar } from "../components/UI";
 import { useToast } from "../lib/hooks";
-import { formatBR } from "../lib/helpers";
+import { addDays, formatBR } from "../lib/helpers";
 import { COMUNICA, ZAMMAD, atalhoFavorito, codigoFavorito } from "./coletorProdutividade";
 import { dataHora, num } from "./util";
 import "./produtividade.css";
@@ -29,6 +29,7 @@ export default function ProdutividadeDados() {
   const [multi, setMulti] = useState(null);
   const [previa, setPrevia] = useState(null);
   const [pessoas, setPessoas] = useState([]);
+  const [sobre, setSobre] = useState(false);
   const plano = useRef(null);
 
   const carregar = useCallback(() => api.get(`${B}/dados`).then((r) => { setD(r); plano.current = r.pode_script ? { [COMUNICA]: { de: r.comunica.de, ate: r.comunica.ate }, [ZAMMAD]: { de: r.zammad.de, ate: r.zammad.ate } } : null; setErro(""); }).catch((e) => setErro(e.message)), []);
@@ -85,9 +86,26 @@ export default function ProdutividadeDados() {
     carregar();
   };
 
+  /** Arquivo que o favorito baixa quando não consegue falar com esta aba (sempre, no Comunica). */
+  const lerArquivo = async (arquivo) => {
+    if (!arquivo || passo) return;
+    setErro("");
+    try {
+      const x = JSON.parse(await arquivo.text());
+      const fonte = Object.values(FONTES).find((f) => f.id === x.fonte);
+      const dia = /^\d{4}-\d\d-\d\d$/;
+      if (!fonte || !Array.isArray(x.linhas) || !dia.test(x.de) || !dia.test(x.ate)) throw new Error("formato");
+      const linhas = x.linhas.filter((l) => Array.isArray(l) && l.length === fonte.campos);
+      if (!linhas.length) throw new Error("formato");
+      // um buraco no meio passaria despercebido, porque o sistema guarda só até que dia está completo
+      if (x.de > d[fonte.id].de && (d[fonte.id].primeira || x.de > addDays(d[fonte.id].importado_ate, 1))) { setErro(`Este arquivo começa em ${formatBR(x.de)}, mas falta desde ${formatBR(d[fonte.id].de)}. Clique em "Buscar no ${fonte.nome}" para abrir com o período certo.`); return; }
+      setLote({ fonte, de: x.de, ate: x.ate, linhas });
+    } catch (_) { setErro('Não reconheci este arquivo. Use o que o favorito "Enviar produtividade" baixou.'); }
+  };
   const favorito = useCallback((el) => { if (el) el.setAttribute("href", atalhoFavorito()); }, []);
   const copiar = async (texto, ok) => { try { await navigator.clipboard.writeText(texto); showToast(ok); } catch (_) { showToast("O navegador não deixou copiar."); } };
-  const abrir = (fonte) => { window.name = "suporte_tecnico"; window.open(fonte.url, `${fonte.id}_life`); showToast(`${fonte.nome} aberto em outra aba. Lá, clique no favorito "Enviar produtividade".`); };
+  const abrir = (fonte) => { window.name = "suporte_tecnico"; const p = d[fonte.id];
+    window.open(fonte.id === "comunica" ? `${fonte.url}?pr=${p.de}.${p.ate}` : fonte.url, `${fonte.id}_life`); showToast(`${fonte.nome} aberto em outra aba. Lá, clique no favorito "Enviar produtividade".`); };
   const ligar = async (ok) => {
     setConfirma(null);
     if (!ok) return;
@@ -125,12 +143,18 @@ export default function ProdutividadeDados() {
               </div>
             );
           })}
+          {d.pode_script && (
+            <label className={`pr-soltar${sobre ? " sobre" : ""}`} onDragOver={(e) => { e.preventDefault(); setSobre(true); }} onDragLeave={() => setSobre(false)} onDrop={(e) => { e.preventDefault(); setSobre(false); lerArquivo(e.dataTransfer.files[0]); }}>
+              <input type="file" accept=".json" disabled={!!passo} onChange={(e) => { lerArquivo(e.target.files[0]); e.target.value = ""; }} />
+              <b>Solte aqui o arquivo do Comunica</b> ou clique para escolher<span className="pr-mudo">O favorito baixa em Downloads: comunica_…json</span>
+            </label>
+          )}
           {!d.pode_script ? <p className="pr-mudo">Só o usuário autorizado no servidor faz esta busca.</p> : (
             <details className="ao-atalho" open={d.comunica.primeira}><summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 13 }}>Como instalar o favorito (uma vez só, serve para os dois)</summary>
               <ol style={{ fontSize: 13, lineHeight: 1.7 }}>
                 <li>Mostre a barra de favoritos (Ctrl+Shift+B) e <b>arraste este botão para ela</b>: <a ref={favorito} className="btn btn-primary btn-sm" draggable onClick={(e) => { e.preventDefault(); showToast("Não clique: arraste para a barra de favoritos."); }}>Enviar produtividade</a></li>
                 <li>Se não der para arrastar, <button type="button" className="ft-link" onClick={() => copiar(atalhoFavorito(), "Atalho copiado.")}>copie o atalho</button> e cole no endereço de um favorito novo.</li>
-                <li>No dia a dia: clique em <b>Buscar</b>, aqui, e no favorito, na página que abrir. A prévia aparece nesta tela. Grave uma fonte antes de buscar a outra.</li>
+                <li>No dia a dia: clique em <b>Buscar</b>, aqui, e no favorito, na página que abrir. No Zammad, a prévia aparece sozinha nesta tela. No Comunica, o favorito baixa um arquivo: solte ele aqui em cima. Grave uma fonte antes de buscar a outra.</li>
                 <li>Se o favorito não fizer nada, <button type="button" className="ft-link" onClick={() => copiar(codigoFavorito(), "Código copiado.")}>copie o código</button> e cole no Console da página (F12).</li>
               </ol>
             </details>

@@ -47,3 +47,5 @@
 .pr-valor { text-shadow: 0 0 3px white, 0 0 3px white, 0 0 3px white; }
 .pr-previa { white-space: pre-wrap; font: 13px/1.6 Inter, sans-serif; background: #F5F6F8; border-radius: 10px; padding: 12px 14px; margin: 10px 0 0; overflow-wrap: anywhere; }
 .pr-tabela .pr-pessoa { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-width: 175px; text-align: left; } .pr-tabela td:has(.pr-pessoa) { padding-block: 5px; } .pr-tabela tr:has(.pr-pessoa) td { vertical-align: middle; }
+.pr-soltar { position: relative; display: block; text-align: center; border: 2px dashed var(--border); border-radius: 10px; padding: 16px; margin-bottom: 14px; font-size: 13px; cursor: pointer; } .pr-soltar span { display: block; margin-top: 3px; }
+.pr-soltar input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; } .pr-soltar.sobre, .pr-soltar:hover, .pr-soltar:focus-within { border-color: var(--primary); background: #FDF5EF; }

@@ -3,11 +3,11 @@ export const ZAMMAD = "https://zammad.life.net.br";
 
 /**
  * Roda DENTRO da página do Comunica ou do Zammad, quando a pessoa clica no favorito "Enviar produtividade".
- * Só leitura, com o login de quem clicou. O período vem do sistema, que só responde ao usuário autorizado.
+ * Só leitura, com o login de quem clicou. O período vem do sistema. Quem grava é só o usuário autorizado no servidor.
  * Comunica: a mesma consulta da tela Análises > Atendimentos, mês a mês e fila a fila, só com as 13 colunas usadas.
  * Zammad: a busca de chamados do grupo N2, 100 por vez. Usa número, estado, datas e e-mail do responsável; não abre e-mail.
- * Nada de nome, telefone ou conversa do cliente sai daqui. Entrega na aba do sistema; lá abre a prévia e só grava
- * quando a pessoa confirma. Precisa ser uma função fechada: vira texto no favorito.
+ * Nada de nome, telefone ou conversa do cliente sai daqui. O Zammad entrega na aba do sistema; o Comunica bloqueia isso,
+ * então baixa um arquivo, que a pessoa solta na tela. Nos dois, abre a prévia e só grava quando ela confirma. Precisa ser uma função fechada: vira texto no favorito.
  */
 function coletor(destino) {
   if (window.__coletorAt) return;
@@ -91,28 +91,46 @@ function coletor(destino) {
     try { for (let i = 0; i < segundos * 2 && !dado; i += 1) { janela.postMessage(envio, destino); for (let k = 0; k < 5 && !dado; k += 1) await espera(100); } } finally { window.removeEventListener("message", ouvir); }
     return dado;
   };
-  const botao = (texto) => new Promise((ok) => {
+  /** O Comunica impede qualquer conversa com outra aba (Cross-Origin-Opener-Policy). O período vem no endereço que o
+   * sistema abriu (?pr=de.ate); se ele se perdeu, pergunta aqui. */
+  const periodo = async () => {
+    const enderecos = [window.location.href, ...performance.getEntriesByType("navigation").map((n) => n.name)];
+    const m = enderecos.map((u) => /[?&]pr=(\d{4}-\d\d-\d\d)\.(\d{4}-\d\d-\d\d)/.exec(u)).find(Boolean);
+    if (m) return { de: m[1], ate: m[2] };
+    const ontem = new Date(Date.now() - 27 * 3600e3).toISOString().slice(0, 10);
+    diz("qual período? ");
+    const campo = (v) => { const i = document.createElement("input"); i.type = "date"; i.max = ontem; i.value = v; i.style.cssText = "margin:0 6px;padding:6px;border-radius:6px;border:0;color:#222;background:#fff"; faixa.appendChild(i); return i; };
+    const [de, ate] = [campo(`${ontem.slice(0, 8)}01`), campo(ontem)];
     const b = document.createElement("button");
-    b.textContent = texto;
-    b.style.cssText = "margin-left:10px;background:#E8762D;color:#fff;border:0;border-radius:8px;padding:8px 14px;font:600 14px sans-serif;cursor:pointer";
-    b.onclick = () => ok(window.open(`${destino}/#ft-produtividade-dados`, "suporte_tecnico"));
+    b.textContent = "Buscar";
+    b.style.cssText = "background:#E8762D;color:#fff;border:0;border-radius:8px;padding:8px 14px;font:600 14px sans-serif;cursor:pointer";
     faixa.appendChild(b);
-  });
+    await new Promise((ok) => { b.onclick = () => { if (de.value && ate.value && de.value <= ate.value && ate.value <= ontem) ok(); }; });
+    return { de: de.value, ate: ate.value };
+  };
+  const baixar = (dados) => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(dados)], { type: "application/json" }));
+    a.download = `${dados.fonte}_${dados.de}_a_${dados.ate}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  };
   (async () => {
     let some = 15000;
     try {
       diz("vendo o que falta…");
-      let janela = window.opener && !window.opener.closed ? window.opener : null;
-      let plano = janela && await conversar(janela, { tipo: "pr-plano" }, "pr-plano-ok", 6);
-      if (!plano) { diz("não achei a aba do sistema."); janela = await botao("Abrir o Suporte Técnico"); diz("esperando o sistema (entre, se pedir)…"); plano = janela && await conversar(janela, { tipo: "pr-plano" }, "pr-plano-ok", 120); }
-      if (!plano) throw new Error("não liberado. Abra esta página pela tela Produtividade > Atualizar dados, com o usuário autorizado.");
+      const janela = noZammad && window.opener && !window.opener.closed ? window.opener : null;
+      const plano = (janela && await conversar(janela, { tipo: "pr-plano" }, "pr-plano-ok", 6)) || await periodo();
       const linhas = await (noZammad ? lerZammad(plano) : lerComunica(plano));
       if (!linhas.length) throw new Error("não veio nada no período.");
-      diz("entregando na tela Atualizar dados…");
+      const quantos = `${linhas.length.toLocaleString("pt-BR")} ${noZammad ? "chamados" : "atendimentos"} lidos`;
       const id = String(Date.now());
-      const ok = await conversar(janela, { tipo: "pr-dados", id, de: plano.de, ate: plano.ate, linhas }, "pr-recebido", 1) || await conversar(janela, { tipo: "pr-chegou", id }, "pr-recebido", 60);
-      if (!ok) throw new Error("não consegui entregar. Deixe a tela Atualizar dados aberta e clique de novo.");
-      diz(`pronto! ${linhas.length.toLocaleString("pt-BR")} ${noZammad ? "chamados" : "atendimentos"} lidos. Volte para o Suporte Técnico e confira a prévia.`);
+      if (janela) diz("entregando na tela Atualizar dados…");
+      const ok = janela && (await conversar(janela, { tipo: "pr-dados", id, de: plano.de, ate: plano.ate, linhas }, "pr-recebido", 1) || await conversar(janela, { tipo: "pr-chegou", id }, "pr-recebido", 60));
+      if (ok) diz(`pronto! ${quantos}. Volte para o Suporte Técnico e confira a prévia.`);
+      else { baixar({ fonte: noZammad ? "zammad" : "comunica", de: plano.de, ate: plano.ate, linhas }); diz(`pronto! ${quantos}. O arquivo foi baixado: solte ele na tela Atualizar dados do Suporte Técnico.`); some = 60000; }
     } catch (e) { diz(`parou: ${e.message}`); some = 30000; }
     window.__coletorAt = false;
     setTimeout(() => faixa.remove(), some);
