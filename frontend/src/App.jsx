@@ -89,14 +89,41 @@ const NAV_CUSTOS = { grupo: "Gestão de custos", itens: [
   { id: "gc-config", label: "Acessos e parâmetros" },
 ] };
 
+// Produtividade: para a gestão é um submenu de "Gestão"; para o colaborador, um grupo próprio acima de Ferramentas.
+const PROD_GESTAO = { id: "produtividade", label: "Produtividade", sub: [
+  { id: "ft-produtividade", label: "Individual" },
+  { id: "ft-produtividade-equipe", label: "Equipe" },
+] };
+const NAV_MINHA_PROD = { grupo: "Produtividade", itens: [{ id: "ft-produtividade", label: "Minha produtividade" }] };
+
 // Grupos que abrem/fecham (menu suspenso). "Visão geral" / "Meu dia a dia" ficam sempre abertos
 // e "Comunicação" fica fixa no rodapé da barra lateral.
-const GRUPOS_FIXOS = ["Visão geral", "Meu dia a dia"];
+const GRUPOS_FIXOS = ["Visão geral", "Meu dia a dia", "Produtividade"];
 const GRUPO_RODAPE = "Comunicação";
+
+/** Item do menu que abre outras páginas (ex.: Gestão › Produtividade › Individual, Equipe). */
+function ItemComSub({ item, activeTab, onIr }) {
+  const temAtivo = item.sub.some((i) => i.id === activeTab);
+  const [aberto, setAberto] = useState(temAtivo);
+  useEffect(() => { if (temAtivo) setAberto(true); }, [temAtivo]);
+  return (
+    <>
+      <button type="button" className="nav-sub-pai" aria-expanded={aberto} onClick={() => setAberto((a) => !a)}>
+        {item.label}
+        <svg className={"seta" + (aberto ? " aberta" : "")} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+      </button>
+      {aberto && (
+        <div className="ft-menu-filhos">
+          {item.sub.map((i) => <button key={i.id} type="button" className={activeTab === i.id ? "active" : ""} aria-current={activeTab === i.id ? "page" : undefined} onClick={() => onIr(i.id)}>{i.label}</button>)}
+        </div>
+      )}
+    </>
+  );
+}
 
 function GrupoNav({ secao, activeTab, onIr }) {
   const fixo = GRUPOS_FIXOS.includes(secao.grupo);
-  const temAtivo = secao.itens.some((i) => i.id === activeTab);
+  const temAtivo = secao.itens.some((i) => i.id === activeTab || i.sub?.some((x) => x.id === activeTab));
   const [aberto, setAberto] = useState(temAtivo);
   // ao navegar para uma página do grupo (ex.: pelo Dashboard), ele abre sozinho
   useEffect(() => { if (temAtivo) setAberto(true); }, [temAtivo]);
@@ -111,9 +138,11 @@ function GrupoNav({ secao, activeTab, onIr }) {
           <svg className={"seta" + (aberto ? " aberta" : "")} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
         </button>
       )}
-      {mostrar && secao.itens.map((item) => (
+      {mostrar && secao.itens.map((item) => (item.sub ? (
+        <ItemComSub key={item.id} item={item} activeTab={activeTab} onIr={onIr} />
+      ) : (
         <button key={item.id} className={activeTab === item.id ? "active" : ""} onClick={() => onIr(item.id)}>{item.label}</button>
-      ))}
+      )))}
     </div>
   );
 }
@@ -233,7 +262,13 @@ function Shell() {
   if (loading) return null;
   if (!user) return <Login />;
 
-  const navBase = isFerr ? [] : showAdminPages ? NAV_ADMIN : isSupervisor ? NAV_SUPERVISOR : NAV_COLAB;
+  const navPerfil = isFerr ? [] : showAdminPages ? NAV_ADMIN : isSupervisor ? NAV_SUPERVISOR : NAV_COLAB;
+  const gereProd = ft.tem("produtividade.gerenciar");
+  const navBase = !ft.tem("produtividade.ver") ? navPerfil
+    : !gereProd ? [...navPerfil, NAV_MINHA_PROD]
+      : navPerfil.some((g) => g.grupo === "Gestão")
+        ? navPerfil.map((g) => (g.grupo === "Gestão" ? { ...g, itens: [...g.itens, PROD_GESTAO] } : g))
+        : [...navPerfil, { grupo: "Produtividade", itens: PROD_GESTAO.sub }];
   // As telas de custos entram dentro do grupo "Gestão" (ou viram o grupo, se o perfil não tiver um).
   const nav = !custosOk ? navBase
     : navBase.some((g) => g.grupo === "Gestão")

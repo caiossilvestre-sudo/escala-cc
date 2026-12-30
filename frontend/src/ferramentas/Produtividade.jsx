@@ -266,12 +266,11 @@ function Equipe({ base, tipo, dia, abrir, controles, showToast }) {
   );
 }
 
-/** Ferramentas › Setor › Produtividade. Colaborador vê só a própria; gestor vê a equipe. */
-export default function Produtividade() {
+/** Gestão › Produtividade (Individual e Equipe). O colaborador vê só a própria, em "Minha produtividade". */
+export default function Produtividade({ aba }) {
   const { toast, showToast } = useToast();
   const [versao, setVersao] = useState(0);
   const [base, erro] = useDados("/ferramentas/produtividade/pessoas", versao);
-  const [aba, setAba] = useState("individual");
   const [tipo, setTipo] = useState("mes");
   const [dia, setDia] = useState(null);
   const [pessoa, setPessoa] = useState(null);
@@ -301,13 +300,12 @@ export default function Produtividade() {
   };
   return (
     <>
-      <TopBar title="Produtividade" subtitle="N1, N2 e Monitoramento. Dados até o dia anterior." right={base.admin && (
+      <TopBar title={aba === "equipe" ? "Produtividade da equipe" : base.gestor ? "Produtividade individual" : "Minha produtividade"} subtitle="N1, N2 e Monitoramento. Dados até o dia anterior." right={base.admin && (
         <button type="button" className="btn btn-ghost" onClick={() => setConfirma({ message: base.liberada ? "Fechar a tela para a equipe? Só a gestão continua vendo." : "Abrir a tela para a equipe? Cada pessoa passa a ver a própria produtividade e as anotações já feitas, sem nomes de colegas.", danger: base.liberada, confirmLabel: base.liberada ? "Fechar" : "Abrir" })}>{base.liberada ? "Aberta para a equipe" : "Só a gestão vê · abrir para a equipe"}</button>
       )} />
       <div className="content">
-        {base.gestor && <div className="ft-seg" role="group" aria-label="Tela" style={{ marginBottom: 14 }}>{[["individual", "Individual"], ["equipe", "Equipe"]].map(([k, l]) => <button key={k} type="button" className={aba === k ? "on" : ""} aria-pressed={aba === k} onClick={() => setAba(k)}>{l}</button>)}</div>}
         {!quem ? <div className="card"><div className="empty">Nenhuma pessoa de N1, N2 ou Monitoramento nos seus setores.</div></div>
-          : aba === "equipe" && base.gestor ? <Equipe base={base} tipo={tipo} dia={ref} controles={controles} showToast={showToast} abrir={(id) => { setPessoa(id); setAba("individual"); }} />
+          : aba === "equipe" && base.gestor ? <Equipe base={base} tipo={tipo} dia={ref} controles={controles} showToast={showToast} abrir={(id) => { setPessoa(id); window.location.hash = "ft-produtividade"; }} />
             : <Individual base={base} pessoa={quem} setPessoa={setPessoa} tipo={tipo} dia={ref} controles={controles} showToast={showToast} abrirDia={(x) => { setTipo("dia"); setDia(x); }} abrirMes={(x) => { setTipo("mes"); setDia(x); }} />}
       </div>
       <ConfirmModal state={confirma} onResolve={liberar} />

@@ -34,7 +34,7 @@ function Subgrupo({ nome, itens, ativo, onIr, abertas }) {
 
 /** Grupo "Ferramentas" do menu lateral: LifeGuard, Plantão… › páginas liberadas. */
 export default function MenuFerramentas({ acesso, ativo, onIr }) {
-  const itens = PAGINAS_LIFEGUARD.filter((p) => paginaLiberada(p, acesso));
+  const itens = PAGINAS_LIFEGUARD.filter((p) => !p.foraDoMenu && paginaLiberada(p, acesso));
   const trata = acesso.tem("doc.tratar");
   const [abertas, setAbertas] = useState(0);
   // contador de solicitações abertas dos técnicos (para o N2), atualiza a cada minuto

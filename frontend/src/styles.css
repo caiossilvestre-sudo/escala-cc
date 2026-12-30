@@ -52,6 +52,9 @@ body {
 .nav button.nav-group-toggle:hover { background: transparent; color: #fff; }
 .nav-group-toggle .seta { transition: transform .15s; transform: rotate(-90deg); }
 .nav-group-toggle .seta.aberta { transform: rotate(0); }
+.nav button.nav-sub-pai { justify-content: space-between; }
+.nav-sub-pai .seta { transition: transform .15s; transform: rotate(-90deg); }
+.nav-sub-pai .seta.aberta { transform: rotate(0); }
 .nav-rodape { margin-bottom: 4px; }
 .nav .badge { margin-left: auto; background: var(--danger); color: white; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 99px; }
 
