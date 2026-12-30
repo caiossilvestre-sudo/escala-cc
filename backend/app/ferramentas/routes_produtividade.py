@@ -118,13 +118,18 @@ def _atend(db: Session, alvo: Colaborador, por: dict, ini: date, fim: date, zam:
     horas = defaultdict(list)
     for r in AT.somar(db, ini, fim, [n for n, i in dono.items() if i == alvo.id], por=("hora",)):
         horas[r["hora"]].append(r)
+    # média da equipe em cada hora: só no período de um dia, dividida por quem atendeu nele
+    media_horas, quem = [], [i for i, ls in por.items() if any(AT.total(r) for r in ls)]
+    if ini == fim and quem:
+        soma = AT.somar(db, ini, fim, [n for n, i in dono.items() if i in quem], por=("hora",))
+        media_horas = [{"hora": r["hora"], "media": round(AT.total(r) / len(quem), 1)} for r in sorted(soma, key=lambda r: r["hora"]) if AT.total(r)]
     placar = AT.placar(setor, por, zam)
     ordem = sorted((p["total"] for p in placar.values()), reverse=True)
     meu = placar.get(alvo.id)
     totais = [AT.total(AT.juntar(ls)) for ls in por.values()]
     totais = [t for t in totais if t]
     return {"ate": ultimo, "fechado_ate": AT.corte(db), "meta": AT.META[setor], "eu": AT.resumo(AT.juntar(minhas)), "equipe": AT.resumo(AT.juntar(r for ls in por.values() for r in ls)),
-            "media_total": round(sum(totais) / len(totais), 1) if totais else None, "horas": [{"hora": h, **_barra(AT.juntar(ls))} for h, ls in sorted(horas.items()) if _barra(AT.juntar(ls))],
+            "media_total": round(sum(totais) / len(totais), 1) if totais else None, "media_horas": media_horas, "horas": [{"hora": h, **_barra(AT.juntar(ls))} for h, ls in sorted(horas.items()) if _barra(AT.juntar(ls))],
             "pontos": meu and {**meu, "posicao": ordem.index(meu["total"]) + 1, "de": len(ordem), "media": round(sum(ordem) / len(ordem))}}
 
 

@@ -79,7 +79,7 @@ function Colunas({ itens, onAbrir }) {
           const parado = i.ausencia && !i.valor;
           const texto = `${i.titulo}: ${parado ? AUS[i.ausencia] : `${i.partes ? `${num(i.valor)} atendimentos (${TIPOS.filter(([k]) => i.partes[k]).map(([k, n]) => `${n.toLowerCase()} ${i.partes[k]}`).join(", ")})` : `${i.valor} O.S.`}`}${!parado && i.media ? `, média da equipe ${dec(i.media)}` : ""}${i.nota ? ", com anotação" : ""}`;
           return (
-            <button key={i.id} type="button" title={texto} aria-label={texto} aria-pressed={!!i.ativo} onClick={() => onAbrir(i.id)}>
+            <button key={i.id} type="button" title={texto} aria-label={texto} aria-pressed={onAbrir ? !!i.ativo : undefined} className={onAbrir ? undefined : "fixo"} onClick={() => onAbrir?.(i.id)}>
               <div className="pr-area">
                 {parado ? <span className={`pr-aus ${i.ausencia}`}>{AUS[i.ausencia]}</span> : (
                   <>
@@ -97,7 +97,7 @@ function Colunas({ itens, onAbrir }) {
         })}
       </div>
       {itens.some((i) => i.partes) && <div className="pr-legenda" style={{ marginTop: 8 }}>{TIPOS.map(([k, n, cor]) => <span key={k}><i style={{ background: cor }} />{n}</span>)}</div>}
-      <p className="pr-mudo" style={{ margin: "8px 0 0" }}>Linha tracejada: média por pessoa da equipe. ● marca dia com anotação. FS é folga sindicato.</p>
+      <p className="pr-mudo" style={{ margin: "8px 0 0" }}>Linha tracejada: média por pessoa da equipe.{onAbrir && " ● marca dia com anotação. FS é folga sindicato."}</p>
     </>
   );
 }
@@ -197,17 +197,16 @@ function Pontos({ p, tipo }) {
   );
 }
 
-function Horas({ horas }) {
-  if (!horas.length) return <div className="card"><h3 className="pr-titulo">Hora a hora</h3><div className="empty">Nenhum atendimento no período.</div></div>;
-  const max = Math.max(...horas.map(somaAt));
-  return (
-    <div className="card">
-      <h3 className="pr-titulo">Hora a hora</h3>
-      {horas.map((h) => (
-        <div key={h.hora} className="pr-linha hora" title={TIPOS.filter(([k]) => h[k]).map(([k, n]) => `${n}: ${h[k]}`).join(", ")}><span>{String(h.hora).padStart(2, "0")}h</span><div className="pr-deitada">{TIPOS.map(([k, , cor]) => h[k] > 0 && <i key={k} style={{ width: `${(100 * h[k]) / max}%`, background: cor }} />)}</div><b>{num(somaAt(h))}</b></div>
-      ))}
-    </div>
-  );
+/** Uma barra por hora do dia escolhido, da primeira à última hora com movimento na equipe. */
+function porHora({ horas, media_horas: medias }) {
+  const todas = [...horas.map((h) => h.hora), ...medias.map((m) => m.hora)];
+  if (!todas.length) return [];
+  const ini = Math.min(...todas);
+  return Array.from({ length: Math.max(...todas) - ini + 1 }, (_, k) => {
+    const hora = ini + k;
+    const h = horas.find((x) => x.hora === hora);
+    return { id: hora, titulo: `${hora}h às ${hora + 1}h`, rotulo: `${hora}h`, ...medida(true, h, 0), media: medias.find((m) => m.hora === hora)?.media };
+  });
 }
 
 function QuadroOs({ d }) {
@@ -280,7 +279,7 @@ function Anotacoes({ d, ref_, onMudou, showToast }) {
   );
 }
 
-function Individual({ base, pessoa, setPessoa, tipo, dia, abrir, controles, showToast }) {
+function Individual({ base, pessoa, setPessoa, tipo, hora, dia, abrir, controles, showToast }) {
   const [versao, setVersao] = useState(0);
   const [ini, fim] = intervalo(tipo, dia, base.hoje);
   const url = (a, b) => `/ferramentas/produtividade/individual?colaborador_id=${encodeURIComponent(pessoa)}&ini=${a}&fim=${b}`;
@@ -294,9 +293,9 @@ function Individual({ base, pessoa, setPessoa, tipo, dia, abrir, controles, show
   if (erro) return <ErrorBox error={erro} />;
   if (!d) return <Spinner />;
   const { os, media, atend } = d;
-  const at = !!atend && modo === "at";
+  const at = !!atend && (hora || modo === "at");
   const hojeAus = tipo === "dia" ? d.dias[0]?.ausencia : null;
-  const doGrafico = !janela?.length ? null : tipo === "ano" ? porAno(janela, dia.slice(0, 4), at) : tipo === "mes" ? porMes(janela[0], dia.slice(0, 7), at) : porDia(janela[0].dias, dia, at);
+  const doGrafico = hora ? (atend ? porHora(atend) : []) : !janela?.length ? null : tipo === "ano" ? porAno(janela, dia.slice(0, 4), at) : tipo === "mes" ? porMes(janela[0], dia.slice(0, 7), at) : porDia(janela[0].dias, dia, at);
   const eq = (v, sufixo = "") => (media && v !== null && v !== undefined ? `equipe ${dec(v)}${sufixo}` : "");
   return (
     <>
@@ -327,15 +326,15 @@ function Individual({ base, pessoa, setPessoa, tipo, dia, abrir, controles, show
       </div>
       <div className="card" style={{ marginTop: 16 }}>
         <div className="pr-topo">
-          <h3 className="pr-titulo">{at ? "Atendimentos" : "O.S. abertas"} {tipo === "ano" ? "por ano" : tipo === "mes" ? `por mês em ${dia.slice(0, 4)}` : `por dia em ${monthLabel(dia.slice(0, 7))}`}</h3>
-          {atend && <div className="ft-seg" role="group" aria-label="O que o gráfico mostra">{[["at", "Atendimentos"], ["os", "O.S."]].map(([k, l]) => <button key={k} type="button" className={modo === k ? "on" : ""} aria-pressed={modo === k} onClick={() => setModo(k)}>{l}</button>)}</div>}
+          <h3 className="pr-titulo">{at || hora ? "Atendimentos" : "O.S. abertas"} {hora ? `por hora em ${formatBR(dia)}` : tipo === "ano" ? "por ano" : tipo === "mes" ? `por mês em ${dia.slice(0, 4)}` : `por dia em ${monthLabel(dia.slice(0, 7))}`}</h3>
+          {atend && !hora && <div className="ft-seg" role="group" aria-label="O que o gráfico mostra">{[["at", "Atendimentos"], ["os", "O.S."]].map(([k, l]) => <button key={k} type="button" className={modo === k ? "on" : ""} aria-pressed={modo === k} onClick={() => setModo(k)}>{l}</button>)}</div>}
         </div>
-        <p className="pr-mudo" style={{ margin: 0 }}>{tipo === "ano" ? "Clique no ano para ver o resumo dele." : tipo === "mes" ? "Clique no mês para ver o resumo dele. Em azul, os dias de férias ou atestado." : "Clique no dia para ver o resumo dele."} {at ? `Dados do Comunica até ${formatBR(atend.ate)}.` : `O histórico de O.S. começa em ${formatBR(d.inicio_os)}.`}</p>
-        {doGrafico ? <Colunas itens={doGrafico} onAbrir={abrir} /> : <Spinner />}
+        <p className="pr-mudo" style={{ margin: 0 }}>{hora ? "Pela hora em que o atendimento foi aberto. O resumo é do dia inteiro; use as setas para mudar o dia." : tipo === "ano" ? "Clique no ano para ver o resumo dele." : tipo === "mes" ? "Clique no mês para ver o resumo dele. Em azul, os dias de férias ou atestado." : "Clique no dia para ver o resumo dele."} {hora && !atend ? "Aparece depois da importação do Comunica." : at ? `Dados do Comunica até ${formatBR(atend.ate)}.` : `O histórico de O.S. começa em ${formatBR(d.inicio_os)}.`}</p>
+        {!doGrafico ? <Spinner /> : !doGrafico.length ? <div className="empty">Nenhum atendimento da equipe neste dia.</div> : <Colunas itens={doGrafico} onAbrir={hora ? null : abrir} />}
       </div>
       {atend && <Atendimentos d={d} />}
       {d.zammad && <Zammad d={d} />}
-      {atend && <div className="pr-grade"><Pontos p={atend.pontos} tipo={tipo} /><Horas horas={atend.horas} /></div>}
+      {atend && <div style={{ marginTop: 16 }}><Pontos p={atend.pontos} tipo={tipo} /></div>}
       <div className="pr-grade">
         <QuadroOs key={`${pessoa}${ini}${fim}`} d={d} />
         <div className="card">
@@ -409,15 +408,17 @@ export default function Produtividade({ aba }) {
   const ontem = addDays(base.hoje, -1); // os dados são sempre do dia anterior
   const ref = dia || ontem;
   const quem = pessoa || base.pessoas[0]?.id;
+  const porDiaOuHora = tipo === "dia" || tipo === "hora";
+  const base_ = porDiaOuHora ? "dia" : tipo; // Hora usa os dados do dia
   const mover = (n) => {
-    const novo = tipo === "dia" ? addDays(ref, n) : tipo === "mes" ? `${shiftMonth(ref.slice(0, 7), n)}-01` : `${Number(ref.slice(0, 4)) + n}-01-01`;
+    const novo = porDiaOuHora ? addDays(ref, n) : tipo === "mes" ? `${shiftMonth(ref.slice(0, 7), n)}-01` : `${Number(ref.slice(0, 4)) + n}-01-01`;
     if (novo <= base.hoje) setDia(novo);
   };
-  const noFim = tipo === "dia" ? ref >= base.hoje : tipo === "mes" ? ref.slice(0, 7) >= base.hoje.slice(0, 7) : ref.slice(0, 4) >= base.hoje.slice(0, 4);
-  const trocar = (t) => { if (t !== tipo) { setTipo(t); setDia(null); } };
+  const noFim = porDiaOuHora ? ref >= base.hoje : tipo === "mes" ? ref.slice(0, 7) >= base.hoje.slice(0, 7) : ref.slice(0, 4) >= base.hoje.slice(0, 4);
+  const trocar = (t) => { if (t !== tipo) { if (!(porDiaOuHora && (t === "dia" || t === "hora"))) setDia(null); setTipo(t); } };
   const controles = (
     <>
-      <div className="ft-seg" role="group" aria-label="Período">{[["dia", "Dia"], ["mes", "Mês"], ["ano", "Ano"]].map(([k, l]) => <button key={k} type="button" className={tipo === k ? "on" : ""} aria-pressed={tipo === k} onClick={() => trocar(k)}>{l}</button>)}</div>
+      <div className="ft-seg" role="group" aria-label="Período">{[...(aba === "equipe" ? [] : [["hora", "Hora"]]), ["dia", "Dia"], ["mes", "Mês"], ["ano", "Ano"]].map(([k, l]) => <button key={k} type="button" className={(aba === "equipe" ? base_ : tipo) === k ? "on" : ""} aria-pressed={(aba === "equipe" ? base_ : tipo) === k} onClick={() => trocar(k)}>{l}</button>)}</div>
       <button type="button" className="btn btn-ghost" aria-label="Período anterior" onClick={() => mover(-1)}>‹</button>
       <button type="button" className="btn btn-ghost" aria-label="Próximo período" disabled={noFim} onClick={() => mover(1)}>›</button>
     </>
@@ -434,8 +435,8 @@ export default function Produtividade({ aba }) {
       )} />
       <div className="content">
         {!quem ? <div className="card"><div className="empty">Nenhuma pessoa de N1, N2 ou Monitoramento nos seus setores.</div></div>
-          : aba === "equipe" && base.gestor ? <Equipe base={base} tipo={tipo} dia={ref} controles={controles} showToast={showToast} abrir={(id) => { setPessoa(id); window.location.hash = "ft-produtividade"; }} />
-            : <Individual base={base} pessoa={quem} setPessoa={setPessoa} tipo={tipo} dia={ref} controles={controles} showToast={showToast} abrir={setDia} />}
+          : aba === "equipe" && base.gestor ? <Equipe base={base} tipo={base_} dia={ref} controles={controles} showToast={showToast} abrir={(id) => { setPessoa(id); window.location.hash = "ft-produtividade"; }} />
+            : <Individual base={base} pessoa={quem} setPessoa={setPessoa} tipo={base_} hora={tipo === "hora"} dia={ref} controles={controles} showToast={showToast} abrir={setDia} />}
       </div>
       <ConfirmModal state={confirma} onResolve={liberar} />
       <Toast toast={toast} />

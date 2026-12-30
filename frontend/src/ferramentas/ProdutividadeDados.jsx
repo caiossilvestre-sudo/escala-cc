@@ -147,7 +147,7 @@ export default function ProdutividadeDados() {
           {d.pode_script && (
             <label className={`pr-soltar${sobre ? " sobre" : ""}`} onDragOver={(e) => { e.preventDefault(); setSobre(true); }} onDragLeave={() => setSobre(false)} onDrop={(e) => { e.preventDefault(); setSobre(false); lerArquivo(e.dataTransfer.files[0]); }}>
               <input type="file" accept=".json" disabled={!!passo} onChange={(e) => { lerArquivo(e.target.files[0]); e.target.value = ""; }} />
-              <b>Solte aqui o arquivo do Comunica</b> ou clique para escolher<span className="pr-mudo">O favorito baixa em Downloads: comunica_…json</span>
+              <b>Solte aqui o arquivo baixado pelo favorito</b> ou clique para escolher<span className="pr-mudo">No Comunica é sempre assim: comunica_…json, em Downloads</span>
             </label>
           )}
           {!d.pode_script ? <p className="pr-mudo">Só o usuário autorizado no servidor faz esta busca.</p> : (
@@ -178,7 +178,7 @@ export default function ProdutividadeDados() {
             <div className="pr-linha" style={{ gridTemplateColumns: "1fr auto" }}><span><b>PRTG</b> · alarmes</span><span className="pr-mudo">a construir</span></div>
             <h3 className="pr-titulo" style={{ marginTop: 18 }}>O.S. de 2026, antes da Análise</h3>
             <p className="pr-mudo">Completa o ano com as O.S. do IXC de {formatBR(d.ixc.de)} a {formatBR(d.ixc.ate)}: quantas cada um abriu, o motivo e o desfecho. É uma vez só.</p>
-            <p style={{ fontSize: 13 }}>{d.ixc.importado_ate ? <span className="pill aprovada">Completo · {num(d.ixc.registros)} O.S.</span> : "Leva cerca de 20 minutos. A aba do IXC precisa ficar na tela."}</p>
+            <p style={{ fontSize: 13 }}>{d.ixc.importado_ate ? <span className="pill aprovada">Completo · {num(d.ixc.registros)} O.S.</span> : "Leva cerca de 20 minutos. A aba do IXC precisa ficar na tela. Se o IXC deslogar, entre de novo e clique no favorito: ele continua do mês em que parou."}</p>
             {d.pode_script && <button type="button" className={`btn ${d.ixc.importado_ate ? "btn-ghost" : "btn-primary"}`} disabled={!!passo} onClick={() => abrir(FONTES[IXC])}>{d.ixc.importado_ate ? "Buscar de novo" : "Buscar as O.S. de 2026"}</button>}
             <h3 className="pr-titulo" style={{ marginTop: 18 }}>Clientes com muitos pontos</h3>
             <p className="pr-mudo">Órgãos públicos e outros clientes com vários pontos ligam por problemas diferentes e distorcem o retorno em 30 dias. Os códigos do IXC listados aqui ficam fora dessa conta.</p>
