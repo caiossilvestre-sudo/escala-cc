@@ -8,7 +8,7 @@ A média da equipe aparece para todos, sempre sem nomes."""
 import json
 import os
 from collections import Counter, defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
@@ -401,6 +401,21 @@ def gravar_multiponto(body: MultipontoIn, db: Session = Depends(get_db), user: C
     """Clientes com muitos pontos (órgãos públicos) distorcem o retorno: ficam fora dessa conta."""
     PR.gravar_config(db, AT.CHAVE_MULTI, body.codigos)
     return {"codigos": sorted(AT.multiponto(db), key=int)}
+
+
+class TesteIn(BaseModel):
+    colaborador_id: str
+
+
+@router.post("/teste-semana")
+def teste_semana(body: TesteIn, db: Session = Depends(get_db), user: Colaborador = Depends(ADMIN)):
+    """Manda para quem clicou, no Teams, o resumo de uma pessoa: serve para conferir antes de ligar o envio."""
+    texto = AT.mensagem_semana(db, _alvo(db, user, body.colaborador_id), A.hoje())
+    if not texto:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Esta pessoa não trabalhou na semana, então não há mensagem.")
+    db.add(Aviso(colaborador_id=user.id, tipo="produtividade_semana_teste", data=A.hoje(), canais=[], lido=True, lido_via="automatico", lido_em=datetime.utcnow(), mensagem=texto))
+    db.commit()
+    return {"ok": True}
 
 
 @router.get("/previa-semana")

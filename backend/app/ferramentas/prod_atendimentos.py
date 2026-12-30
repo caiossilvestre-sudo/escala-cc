@@ -292,23 +292,23 @@ def mensagem_semana(db: Session, c: Colaborador, hoje: date) -> str | None:
     trab = a["T"]
     p = lambda n, um, varios: f"{n} {um if n == 1 else varios}"  # noqa: E731
     linhas = [f"Olha lá seus indicadores da semana, {c.nome.split()[0].capitalize()}! 📊",
-              " · ".join([f"{ini:%d/%m} a {fim:%d/%m}", p(trab, "dia trabalhado", "dias trabalhados")] + ([p(a["F"], "folga", "folgas")] if a["F"] else []) + ([f"{a['FS']} FS"] if a["FS"] else []))]
-    for k, nome in (("wa", "WhatsApp"), ("tel", "Telefone")):
+              " · ".join([f"{ini:%d/%m} a {fim:%d/%m}", p(trab, "dia trabalhado", "dias trabalhados")] + ([p(a["F"], "folga", "folgas")] if a["F"] else []) + ([f"{a['FS']} FS"] if a["FS"] else [])), ""]
+    for k, nome in (("wa", "💬 WhatsApp"), ("tel", "📞 Telefone")):
         linhas.append(f"{nome}: {p(r[k]['n'], 'atendimento', 'atendimentos')}" + (f" · TME {_t(r[k]['tme'])} · TMA {_t(r[k]['tma'])}" if r[k]["n"] else ""))
     if r["tecnicos"]["n"]:
-        linhas.append(f"Técnicos: {p(r['tecnicos']['n'], 'atendimento', 'atendimentos')}")
+        linhas.append(f"🔧 Técnicos: {p(r['tecnicos']['n'], 'atendimento', 'atendimentos')}")
     if r["avaliacoes"]:
-        linhas.append(f"Satisfação: {_n(r['satisfacao'])} ({p(r['avaliacoes'], 'avaliação', 'avaliações')})")
-    linhas.append(f"Com motivo: {_n(r['motivo'])} (meta 95%)")
+        linhas.append(f"⭐ Satisfação: {_n(r['satisfacao'])} ({p(r['avaliacoes'], 'avaliação', 'avaliações')})")
+    linhas.append(f"📝 Com motivo: {_n(r['motivo'])} (meta 95%)")
     if os_["abertas"]:
-        linhas.append(f"O.S.: {p(os_['abertas'], 'aberta', 'abertas')} · {p(os_['situacoes']['evitada'], 'evitada', 'evitadas')} · {os_['com_falta']} com informação faltando")
+        linhas.append(f"🧾 O.S.: {p(os_['abertas'], 'aberta', 'abertas')} · {p(os_['situacoes']['evitada'], 'evitada', 'evitadas')} · {os_['com_falta']} com informação faltando")
     if z:
-        linhas.append(f"Zammad: {p(z['n'], 'chamado', 'chamados')} · {_n(z['no_prazo'])} tratados em até 4h (meta {ZM.META}%)")
+        linhas.append(f"🎫 Zammad: {p(z['n'], 'chamado', 'chamados')} · {_n(z['no_prazo'])} tratados em até 4h (meta {ZM.META}%)")
     pts = placar(setor, por, zam).get(c.id)
     if pts:
-        linhas.append(f"Pontos da semana: {pts['total']} de 100")
+        linhas.append(f"🏆 Pontos da semana: {pts['total']} de 100")
     from app.ferramentas.routes_produtividade import _link
-    linhas.append("Quer mais detalhes? Veja no sistema" + (f": {_link()}" if _link() else "."))
+    linhas += ["", "Quer mais detalhes? Veja no sistema" + (f": {_link()}" if _link() else ".")]
     return "\n".join(linhas)
 
 

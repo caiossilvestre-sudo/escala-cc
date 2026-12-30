@@ -29,6 +29,7 @@ export default function ProdutividadeDados() {
   const [confirma, setConfirma] = useState(null);
   const [multi, setMulti] = useState(null);
   const [previa, setPrevia] = useState(null);
+  const [alvoPrevia, setAlvoPrevia] = useState("");
   const [pessoas, setPessoas] = useState([]);
   const [sobre, setSobre] = useState(false);
   const plano = useRef(null);
@@ -115,7 +116,8 @@ export default function ProdutividadeDados() {
   const salvarMulti = async () => {
     try { const r = await api.put(`${B}/multiponto`, { codigos: multi }); setMulti(null); showToast(`${r.codigos.length} códigos salvos. Vale a partir da próxima atualização.`); carregar(); } catch (e) { showToast(e.message); }
   };
-  const verPrevia = (id) => { if (!id) { setPrevia(null); return; } api.get(`${B}/previa-semana?colaborador_id=${encodeURIComponent(id)}`).then((r) => setPrevia(r.mensagem || "Esta pessoa não trabalhou na semana, então não recebe mensagem.")).catch((e) => showToast(e.message)); };
+  const mandarTeste = async () => { try { await api.post(`${B}/teste-semana`, { colaborador_id: alvoPrevia }); showToast("Teste enviado. Chega no seu Teams em até 5 minutos."); } catch (e) { showToast(e.message); } };
+  const verPrevia = (id) => { setAlvoPrevia(id); if (!id) { setPrevia(null); return; } api.get(`${B}/previa-semana?colaborador_id=${encodeURIComponent(id)}`).then((r) => setPrevia(r.mensagem || "Esta pessoa não trabalhou na semana, então não recebe mensagem.")).catch((e) => showToast(e.message)); };
 
   if (!d) return (<><TopBar title="Atualizar dados" /><div className="content"><ErrorBox error={erro} />{!erro && <Spinner />}</div></>);
   const s = d.semana;
@@ -171,6 +173,7 @@ export default function ProdutividadeDados() {
             <button type="button" className="btn btn-ghost" onClick={() => setConfirma({ danger: d.envio, confirmLabel: d.envio ? "Desligar" : "Ligar", message: d.envio ? "Desligar o envio do resumo da semana?" : s.falta.length || !d.liberada ? "Ligar o envio? As mensagens começam a sair quando os dados até domingo estiverem completos e a tela estiver aberta para a equipe." : `Ligar o envio? Os dados já estão completos, então o resumo de ${formatBR(s.ini)} a ${formatBR(s.fim)} começa a sair em até 5 minutos.` })}>{d.envio ? "Desligar envio" : "Ligar envio"}</button>
             <div className="field" style={{ marginTop: 14, maxWidth: 320 }}><label htmlFor="pr-previa">Ver a mensagem de</label><select id="pr-previa" defaultValue="" onChange={(e) => verPrevia(e.target.value)}><option value="">Escolha a pessoa</option>{pessoas.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}</select></div>
             {previa && <pre className="pr-previa">{previa}</pre>}
+            {previa && alvoPrevia && <button type="button" className="btn btn-ghost btn-sm" style={{ marginTop: 8 }} onClick={mandarTeste}>Mandar teste para mim no Teams</button>}
           </div>
           <div className="card">
             <h3 className="pr-titulo">Outras fontes</h3>

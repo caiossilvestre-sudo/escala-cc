@@ -1,3 +1,5 @@
+import html
+import re
 from datetime import date as date_type, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -298,6 +300,18 @@ def gerar_lembretes_intervalo(db: Session, agora: datetime | None = None) -> int
     return criados
 
 
+_LINK = re.compile(r"https?://[^\s<]+")
+_ROTULO = re.compile(r"^((?:[^\w\s]+ )?[^:<]{2,24}:)(?= )")
+
+
+def _html_teams(tipo: str, texto: str) -> str:
+    """O fluxo publica a mensagem como HTML, que ignora a quebra de linha comum: sem isto chega tudo emendado."""
+    linhas = [_LINK.sub(lambda m: f'<a href="{m.group()}">{m.group()}</a>', html.escape(li, quote=False)) for li in (texto or "").split("\n")]
+    if tipo.startswith("produtividade_semana"):  # título e rótulos em negrito
+        linhas = [f"<b>{li}</b>" if i == 0 else _ROTULO.sub(r"<b>\1</b>", li) for i, li in enumerate(linhas)]
+    return "<br>".join(linhas)
+
+
 @router.get("/pendentes-teams")
 def pendentes_teams(db: Session = Depends(get_db), _: None = Depends(_verificar_chave_teams)):
     """O Power Automate chama isso periodicamente (a cada 5 min, por causa do
@@ -335,7 +349,7 @@ def pendentes_teams(db: Session = Depends(get_db), _: None = Depends(_verificar_
             "email_destinatario": colaborador.email,
             "nome": colaborador.nome,
             "tipo": a.tipo,
-            "mensagem": a.mensagem,
+            "mensagem": _html_teams(a.tipo, a.mensagem),
         })
     return resultado
 
