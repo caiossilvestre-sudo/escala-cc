@@ -64,9 +64,11 @@ def plano(db: Session) -> dict:
     return {"de": max(AT.INICIO, min(d for d in (ultimo - timedelta(days=30), fim, velho) if d)), "ate": fim, "primeira": False}
 
 
-def ler(db: Session, ini: date, fim: date) -> tuple[dict, dict]:
+def ler(db: Session, ini: date, fim: date, hora: int | None = None) -> tuple[dict, dict]:
     """({colaborador_id: chamados}, {responsável sem cadastro: quantidade})"""
     todos = db.query(Ch).filter(Ch.dia >= ini, Ch.dia <= fim, Ch.dono.isnot(None)).all()
+    if hora is not None:
+        todos = [c for c in todos if c.inicio.hour == hora]
     # o responsável no Zammad é o e-mail, o mesmo do cadastro. Só N2 e Monitoramento (definido em 30/12/2026)
     equipe = [c for c in PR.medidos(db) if PR.setor(c.equipe) != "N1"]
     ids, a_mao = {c.id for c in equipe}, {A.plano(k): v for k, v in PR.nomes_vinculados(db).items()}

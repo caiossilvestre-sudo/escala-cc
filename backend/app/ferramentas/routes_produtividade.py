@@ -10,7 +10,7 @@ import os
 from collections import Counter, defaultdict
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -97,18 +97,18 @@ def _barra(r: dict | None) -> dict | None:
     return {k: r[k] for k in ("tel", "wa", "tec", "ativos")} if r and AT.total(r) else None
 
 
-def _zammad(db: Session, alvo: Colaborador, time: list[Colaborador], ini: date, fim: date) -> tuple[dict | None, dict]:
+def _zammad(db: Session, alvo: Colaborador, time: list[Colaborador], ini: date, fim: date, hora: int | None = None) -> tuple[dict | None, dict]:
     """(bloco da tela, {colaborador_id: resumo do setor}). Só N2 e Monitoramento tratam chamado."""
     ultimo = ZM.ate(db)
     if not ultimo or PR.setor(alvo.equipe) == "N1":
         return None, {}
-    por = ZM.ler(db, ini, fim)[0]
+    por = ZM.ler(db, ini, fim, hora)[0]
     ids = [c.id for c in time if c.id in por]
     zam = {i: ZM.resumo(por[i]) for i in ids}
     return {"ate": ultimo, "meta": ZM.META, "eu": ZM.resumo(por.get(alvo.id, [])), "equipe": {**ZM.resumo([c for i in ids for c in por[i]]), "media": round(sum(z["n"] for z in zam.values()) / len(ids), 1) if ids else None}}, zam
 
 
-def _atend(db: Session, alvo: Colaborador, por: dict, ini: date, fim: date, zam: dict) -> dict | None:
+def _atend(db: Session, alvo: Colaborador, por: dict, ini: date, fim: date, zam: dict, da_hora: dict | None = None) -> dict | None:
     """Tudo o que vem do Comunica para uma pessoa no período. Dos colegas sai só a média e a quantidade."""
     ultimo = AT.ate(db)
     if not ultimo:
@@ -128,14 +128,19 @@ def _atend(db: Session, alvo: Colaborador, por: dict, ini: date, fim: date, zam:
     meu = placar.get(alvo.id)
     totais = [AT.total(AT.juntar(ls)) for ls in por.values()]
     totais = [t for t in totais if t]
+    if da_hora is not None:  # uma hora só: a média divide por quem atendeu no dia, como no gráfico, e não há pontos
+        minhas, por, meu = da_hora.get(alvo.id, []), da_hora, None
+        totais = [sum(AT.total(AT.juntar(ls)) for ls in por.values()) / len(quem)] if quem else []
     return {"ate": ultimo, "fechado_ate": AT.corte(db), "meta": AT.META[setor], "eu": AT.resumo(AT.juntar(minhas)), "equipe": AT.resumo(AT.juntar(r for ls in por.values() for r in ls)),
             "media_total": round(sum(totais) / len(totais), 1) if totais else None, "media_horas": media_horas, "horas": [{"hora": h, **_barra(AT.juntar(ls))} for h, ls in sorted(horas.items()) if _barra(AT.juntar(ls))],
             "pontos": meu and {**meu, "posicao": ordem.index(meu["total"]) + 1, "de": len(ordem), "media": round(sum(ordem) / len(ordem))}}
 
 
 @router.get("/individual")
-def individual(ini: date, fim: date, colaborador_id: str | None = None, db: Session = Depends(get_db), user: Colaborador = Depends(VER)):
+def individual(ini: date, fim: date, colaborador_id: str | None = None, hora: int | None = Query(None, ge=0, le=23), db: Session = Depends(get_db), user: Colaborador = Depends(VER)):
+    """`hora` só vale para um dia: atendimentos e chamados daquela hora. A O.S. não tem horário e continua a do dia."""
     ini, fim = _periodo(ini, fim)
+    hora = hora if ini == fim else None
     alvo = _alvo(db, user, colaborador_id)
     time = [c for c in PR.medidos(db) if PR.setor(c.equipe) == PR.setor(alvo.equipe)]
     if alvo.id not in {c.id for c in time}:
@@ -173,12 +178,12 @@ def individual(ini: date, fim: date, colaborador_id: str | None = None, db: Sess
         at_mes = [t for t in (sum(AT.total(r) for r in ls if r["dia"].strftime("%Y-%m") == m) for ls in por.values()) if t]
         meses.append({"mes": m, "media": media_mes["abertas"] if media_mes else None, "at_media": round(sum(at_mes) / len(at_mes), 1) if at_mes else None})
     # sem escala lançada (antes de 14/12/2026), o dia com atendimento vale como trabalhado
-    bloco_zam, zam = _zammad(db, alvo, time, ini, fim)
+    bloco_zam, zam = _zammad(db, alvo, time, ini, fim, hora)
     aus = PR.contar_ausencias(cods.get((alvo.id, x["data"])) or ("T" if x["at"] or x["os"] else None) for x in dias)
     return {
         "pessoa": {"id": alvo.id, "nome": alvo.nome, "setor": PR.setor(alvo.equipe), "horario": f"{alvo.horario_inicio} às {alvo.horario_fim}", "escala": alvo.escala_tipo},
         "ini": ini, "fim": fim, "inicio_os": comeco, "inicio_analise": PR.INICIO_OS, "gestor": _gestor(user), "liberada": PR.liberada(db),
-        "ausencias": aus, "atend": _atend(db, alvo, por, ini, fim, zam), "zammad": bloco_zam,
+        "ausencias": aus, "atend": _atend(db, alvo, por, ini, fim, zam, None if hora is None else AT.da_equipe(db, time, ini, fim, hora)), "zammad": bloco_zam,
         "dias": dias, "meses": meses, "os": PR.resumo_os(minhas), "media": PR.media_os(oss, ids),
         "lista": [{k: o[k] for k in ("os_id", "dia", "motivo", "situacao", "errada", "falta")} for o in sorted(minhas, key=lambda o: o["dia"], reverse=True)[:200]],
         "anotacoes": notas,

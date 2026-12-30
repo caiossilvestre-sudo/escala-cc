@@ -31,7 +31,7 @@ _REDE = re.compile(r"MANUTENCAO (DE )?REDE|LINK EXTERNO|\bLOS\b|ROMPIMENTO|ATENU
 _RUIDO = re.compile(r"PAROU DE INTERAGIR|CONTATO SEM SUCESSO|^TESTE$|DISCAGEM INCORRETA")
 META = {"N1": {"tel": 58, "wa": 72, "sat": 92, "motivo": 95, "volta": 5},
         "N2": {"tel": 92, "wa": 90, "sat": 95, "motivo": 95, "volta": 5},
-        "Monitoramento": {"tel": None, "wa": None, "sat": None, "motivo": 95, "volta": None}}
+        "Monitoramento": {"tel": None, "wa": None, "sat": None, "motivo": 95, "volta": 5}}
 # Pesos aprovados em 30/12/2026. "O.S. bem abertas" aparece na tela mas ainda não pontua.
 PESOS = {"N1": {"volume": 20, "sat": 20, "motivo": 20, "volta": 20}, "N2": {"volume": 20, "sat": 20, "motivo": 20, "volta": 15, "zammad": 15}}
 
@@ -157,12 +157,14 @@ def corte(db: Session) -> date:
     return (ate(db) or INICIO) - timedelta(days=JANELA)
 
 
-def somar(db: Session, ini: date, fim: date, nomes=None, por=("atendente", "dia")) -> list[dict]:
+def somar(db: Session, ini: date, fim: date, nomes=None, por=("atendente", "dia"), hora: int | None = None) -> list[dict]:
     """Totais por atendente e dia (ou hora). `nomes`: só estes atendentes, como estão no Comunica."""
     if nomes is not None and not nomes:
         return []
     chaves, med = [getattr(At, p) for p in por], _medidas(corte(db))
     q = db.query(*chaves, *[v.label(k) for k, v in med.items()]).filter(At.dia >= ini, At.dia <= fim, At.atendente.isnot(None))
+    if hora is not None:
+        q = q.filter(At.hora == hora)
     if nomes is not None:
         q = q.filter(At.atendente.in_(list(nomes)))
     return [{k: (int(v) if k in med else v) for k, v in r._mapping.items()} for r in q.group_by(*chaves)]
@@ -218,12 +220,12 @@ def pontos(setor: str, t, dias: int, media_dia: float, zam: dict | None = None) 
             "itens": [{"nome": n, "regra": r, "peso": pesos[k], "feito": None if f is None else round(pesos[k] * f, 1)} for k, n, r, f in itens]}
 
 
-def da_equipe(db: Session, time: list[Colaborador], ini: date, fim: date) -> dict:
+def da_equipe(db: Session, time: list[Colaborador], ini: date, fim: date, hora: int | None = None) -> dict:
     """{colaborador_id: linhas por dia}. Junta os nomes diferentes da mesma pessoa."""
     dono = PR.ligar_nomes(db, atendentes(db, ini, fim))
     ids = {c.id for c in time}
     por = defaultdict(list)
-    for r in somar(db, ini, fim, [n for n, i in dono.items() if i in ids]):
+    for r in somar(db, ini, fim, [n for n, i in dono.items() if i in ids], hora=hora):
         por[dono[r["atendente"]]].append(r)
     return por
 

@@ -48,4 +48,8 @@
 .pr-tabela .pr-pessoa { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-width: 175px; text-align: left; } .pr-tabela td:has(.pr-pessoa) { padding-block: 5px; } .pr-tabela tr:has(.pr-pessoa) td { vertical-align: middle; }
 .pr-soltar { position: relative; display: block; text-align: center; border: 2px dashed var(--border); border-radius: 10px; padding: 16px; margin-bottom: 14px; font-size: 13px; cursor: pointer; } .pr-soltar span { display: block; margin-top: 3px; }
 .pr-soltar input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; } .pr-soltar.sobre, .pr-soltar:hover, .pr-soltar:focus-within { border-color: var(--primary); background: #FDF5EF; }
-.pr-colunas button.fixo, .pr-colunas button.fixo:hover { cursor: default; background: none; }
+.pr-topo > .pr-controles { justify-content: flex-end; max-width: 620px; }
+.pr-periodo { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: flex-end; font-size: 13px; } .pr-periodo small { flex-basis: 100%; text-align: right; color: var(--text-muted); }
+.pr-periodo input, .pr-periodo select { border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; font: inherit; background: white; }
+.pr-alerta { margin: 14px 0 0; padding: 10px 13px; border-left: 4px solid #C98A2E; border-radius: 8px; background: #FDF3DF; color: #6B4508; font-size: 13px; line-height: 1.5; }
+@media (max-width: 760px) { .pr-topo > .pr-controles, .pr-periodo { justify-content: flex-start; } .pr-periodo small { text-align: left; } }
