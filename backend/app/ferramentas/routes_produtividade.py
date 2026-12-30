@@ -105,11 +105,16 @@ def individual(ini: date, fim: date, colaborador_id: str | None = None, db: Sess
         dias.append({"data": d, "ausencia": PR.ausencia(cod), "sem_escala": cod is None, "os": por_dia.get(d, 0), "nota": d in com_nota,
                      "media": round(do_time[d] / trabalharam, 1) if trabalharam and d >= PR.INICIO_OS else None})
         d += timedelta(days=1)
+    # média do mês = O.S. do setor no mês / quem abriu alguma no mês (sem nomes)
+    meses = []
+    for m in sorted({x["data"].strftime("%Y-%m") for x in dias}):
+        media_mes = PR.media_os([o for o in oss if o["dia"].strftime("%Y-%m") == m], ids)
+        meses.append({"mes": m, "media": media_mes["abertas"] if media_mes else None})
     return {
         "pessoa": {"id": alvo.id, "nome": alvo.nome, "setor": PR.setor(alvo.equipe), "horario": f"{alvo.horario_inicio} às {alvo.horario_fim}", "escala": alvo.escala_tipo},
         "ini": ini, "fim": fim, "inicio_os": PR.INICIO_OS, "gestor": _gestor(user), "liberada": PR.liberada(db),
         "ausencias": PR.contar_ausencias(cods.get((alvo.id, x["data"])) for x in dias),
-        "dias": dias, "os": PR.resumo_os(minhas), "media": PR.media_os(oss, ids),
+        "dias": dias, "meses": meses, "os": PR.resumo_os(minhas), "media": PR.media_os(oss, ids),
         "lista": [{k: o[k] for k in ("os_id", "dia", "motivo", "situacao", "errada", "falta")} for o in sorted(minhas, key=lambda o: o["dia"], reverse=True)[:200]],
         "anotacoes": notas,
     }

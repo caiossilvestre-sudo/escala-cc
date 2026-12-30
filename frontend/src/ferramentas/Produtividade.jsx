@@ -36,6 +36,19 @@ function useDados(caminho, versao) {
   return [r.dados, r.erro];
 }
 
+/** Várias consultas de uma vez (um ano por consulta, no gráfico de anos). */
+function useVarios(caminhos, versao) {
+  const chave = caminhos.join("|");
+  const [r, setR] = useState(null);
+  useEffect(() => {
+    let vale = true;
+    setR(null);
+    Promise.all(chave.split("|").map((c) => api.get(c))).then((x) => vale && setR(x)).catch(() => vale && setR([]));
+    return () => { vale = false; };
+  }, [chave, versao]);
+  return r;
+}
+
 function Etiquetas({ a }) {
   return (
     <div className="pr-etiquetas">
@@ -70,7 +83,8 @@ function Colunas({ itens, onAbrir }) {
                   </>
                 )}
               </div>
-              <span className={`pr-rotulo${i.nota ? " nota" : ""}`}>{itens.length > 20 && k % 3 ? (i.nota ? "●" : "") : `${i.rotulo}${i.nota ? " ●" : ""}`}</span>
+              <span className={`pr-rotulo${i.nota ? " nota" : ""}${itens.length > 20 && k % 3 ? " some" : ""}`}>{i.rotulo}</span>
+              <span className="pr-ponto">{i.nota ? "●" : ""}</span>
               {i.extra !== undefined && <span className="pr-extra">{i.extra}</span>}
             </button>
           );
@@ -81,19 +95,24 @@ function Colunas({ itens, onAbrir }) {
   );
 }
 
-const porDia = (dias, ativo) => dias.map((d) => ({ id: d.data, titulo: formatBR(d.data), rotulo: dias.length > 20 ? String(Number(d.data.slice(8))) : `${d.data.slice(8)} ${weekdayAbbrev(d.data).toLowerCase()}`, valor: d.os, media: d.media, ausencia: d.ausencia, nota: d.nota, ativo: d.data === ativo }));
+const porDia = (dias, ativo) => dias.map((d) => ({ id: d.data, titulo: `${formatBR(d.data)}, ${weekdayAbbrev(d.data).toLowerCase()}`, rotulo: String(Number(d.data.slice(8))), valor: d.os, media: d.media, ausencia: d.ausencia, nota: d.nota, ativo: d.data === ativo }));
 
-function porMes(dias) {
+function porMes({ dias, meses: medias }, ativo) {
+  const ano = dias[0].data.slice(0, 4);
   const meses = {};
+  // os 12 meses aparecem sempre, mesmo os que ainda não têm dado
+  MESES.forEach((nome, i) => { const m = `${ano}-${String(i + 1).padStart(2, "0")}`; meses[m] = { id: `${m}-01`, titulo: monthLabel(m), rotulo: nome, valor: 0, fora: 0, nota: false, media: medias.find((x) => x.mes === m)?.media, ativo: m === ativo }; });
   dias.forEach((d) => {
     const m = d.data.slice(0, 7);
-    meses[m] ??= { id: `${m}-01`, titulo: monthLabel(m), rotulo: MESES[Number(m.slice(5)) - 1], valor: 0, fora: 0, nota: false };
     meses[m].valor += d.os;
     if (d.ausencia === "FÉR" || d.ausencia === "AT") meses[m].fora += 1;
     if (d.nota) meses[m].nota = true;
   });
   return Object.values(meses).map((m) => ({ ...m, extra: m.fora ? `-${m.fora}d` : "" }));
 }
+
+/** Uma barra por ano, a partir do primeiro ano com O.S. */
+const porAno = (anos, ativo) => anos.map((d) => { const a = d.ini.slice(0, 4); return { id: `${a}-01-01`, titulo: a, rotulo: a, valor: d.os.abertas, media: d.media?.abertas, nota: d.anotacoes.length > 0, ativo: a === ativo }; });
 
 function QuadroOs({ d }) {
   const { os, lista } = d;
@@ -165,18 +184,21 @@ function Anotacoes({ d, ref_, onMudou, showToast }) {
   );
 }
 
-function Individual({ base, pessoa, setPessoa, tipo, dia, abrirDia, abrirMes, controles, showToast }) {
+function Individual({ base, pessoa, setPessoa, tipo, dia, abrir, controles, showToast }) {
   const [versao, setVersao] = useState(0);
   const [ini, fim] = intervalo(tipo, dia, base.hoje);
   const url = (a, b) => `/ferramentas/produtividade/individual?colaborador_id=${encodeURIComponent(pessoa)}&ini=${a}&fim=${b}`;
   const [d, erro] = useDados(url(ini, fim), versao);
-  const [janela] = useDados(tipo === "dia" ? url(addDays(dia, -9), dia) : null, versao); // no "Dia", o gráfico mostra os 10 últimos
+  // Gráfico: em "Dia" uma barra por dia do mês, em "Mês" uma por mês do ano, em "Ano" uma por ano.
+  const anos = [];
+  for (let a = 2026; a <= Number(base.hoje.slice(0, 4)); a += 1) anos.push(String(a));
+  const janela = useVarios(tipo === "ano" ? anos.map((a) => url(...intervalo("ano", `${a}-01-01`, base.hoje))) : [url(...intervalo(tipo === "dia" ? "mes" : "ano", dia, base.hoje))], versao);
   const mudou = useCallback(() => setVersao((v) => v + 1), []);
   if (erro) return <ErrorBox error={erro} />;
   if (!d) return <Spinner />;
   const { os, media } = d;
   const hojeAus = tipo === "dia" ? d.dias[0]?.ausencia : null;
-  const doGrafico = tipo === "ano" ? porMes(d.dias) : tipo === "mes" ? porDia(d.dias) : porDia(janela?.dias || [], dia);
+  const doGrafico = !janela?.length ? null : tipo === "ano" ? porAno(janela, dia.slice(0, 4)) : tipo === "mes" ? porMes(janela[0], dia.slice(0, 7)) : porDia(janela[0].dias, dia);
   const eq = (v, sufixo = "") => (media && v !== null && v !== undefined ? `equipe ${dec(v)}${sufixo}` : "");
   return (
     <>
@@ -204,9 +226,9 @@ function Individual({ base, pessoa, setPessoa, tipo, dia, abrirDia, abrirMes, co
         </div>
       </div>
       <div className="card" style={{ marginTop: 16 }}>
-        <h3 className="pr-titulo">{tipo === "ano" ? "O.S. abertas por mês" : "O.S. abertas por dia"}</h3>
-        <p className="pr-mudo" style={{ margin: 0 }}>{tipo === "ano" ? "Em azul, os dias de férias ou atestado no mês. Clique no mês para abrir." : "Clique no dia para abrir."}</p>
-        <Colunas itens={doGrafico} onAbrir={tipo === "ano" ? abrirMes : abrirDia} />
+        <h3 className="pr-titulo">{tipo === "ano" ? "O.S. abertas por ano" : tipo === "mes" ? `O.S. abertas por mês em ${dia.slice(0, 4)}` : `O.S. abertas por dia em ${monthLabel(dia.slice(0, 7))}`}</h3>
+        <p className="pr-mudo" style={{ margin: 0 }}>{tipo === "ano" ? "Clique no ano para ver o resumo dele." : tipo === "mes" ? "Clique no mês para ver o resumo dele. Em azul, os dias de férias ou atestado." : "Clique no dia para ver o resumo dele."} O histórico de O.S. começa em {formatBR(d.inicio_os)}.</p>
+        {doGrafico ? <Colunas itens={doGrafico} onAbrir={abrir} /> : <Spinner />}
       </div>
       <div className="pr-grade">
         <QuadroOs key={`${pessoa}${ini}${fim}`} d={d} />
@@ -271,7 +293,7 @@ export default function Produtividade({ aba }) {
   const { toast, showToast } = useToast();
   const [versao, setVersao] = useState(0);
   const [base, erro] = useDados("/ferramentas/produtividade/pessoas", versao);
-  const [tipo, setTipo] = useState("mes");
+  const [tipo, setTipo] = useState("dia");
   const [dia, setDia] = useState(null);
   const [pessoa, setPessoa] = useState(null);
   const [confirma, setConfirma] = useState(null);
@@ -285,7 +307,7 @@ export default function Produtividade({ aba }) {
     if (novo <= base.hoje) setDia(novo);
   };
   const noFim = tipo === "dia" ? ref >= base.hoje : tipo === "mes" ? ref.slice(0, 7) >= base.hoje.slice(0, 7) : ref.slice(0, 4) >= base.hoje.slice(0, 4);
-  const trocar = (t) => { setTipo(t); setDia(null); };
+  const trocar = (t) => { if (t !== tipo) { setTipo(t); setDia(null); } };
   const controles = (
     <>
       <div className="ft-seg" role="group" aria-label="Período">{[["dia", "Dia"], ["mes", "Mês"], ["ano", "Ano"]].map(([k, l]) => <button key={k} type="button" className={tipo === k ? "on" : ""} aria-pressed={tipo === k} onClick={() => trocar(k)}>{l}</button>)}</div>
@@ -306,7 +328,7 @@ export default function Produtividade({ aba }) {
       <div className="content">
         {!quem ? <div className="card"><div className="empty">Nenhuma pessoa de N1, N2 ou Monitoramento nos seus setores.</div></div>
           : aba === "equipe" && base.gestor ? <Equipe base={base} tipo={tipo} dia={ref} controles={controles} showToast={showToast} abrir={(id) => { setPessoa(id); window.location.hash = "ft-produtividade"; }} />
-            : <Individual base={base} pessoa={quem} setPessoa={setPessoa} tipo={tipo} dia={ref} controles={controles} showToast={showToast} abrirDia={(x) => { setTipo("dia"); setDia(x); }} abrirMes={(x) => { setTipo("mes"); setDia(x); }} />}
+            : <Individual base={base} pessoa={quem} setPessoa={setPessoa} tipo={tipo} dia={ref} controles={controles} showToast={showToast} abrir={setDia} />}
       </div>
       <ConfirmModal state={confirma} onResolve={liberar} />
       <Toast toast={toast} />

@@ -37,3 +37,5 @@
 .pr-nota { border-top: 1px solid var(--border); padding: 12px 0 4px; margin-top: 12px; } .pr-nota p { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
 .pr-nota-topo { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12.5px; }
 @media (max-width: 900px) { .pr-grade { grid-template-columns: minmax(0, 1fr); } }
+.pr-ponto { display: block; height: 14px; font-size: 10px; line-height: 14px; text-align: center; color: var(--primary-ink); }
+@media (max-width: 760px) { .pr-rotulo.some { visibility: hidden; } }
