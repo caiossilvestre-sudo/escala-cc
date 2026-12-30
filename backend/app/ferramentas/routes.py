@@ -848,3 +848,7 @@ router.include_router(_pops_router)
 from app.ferramentas.routes_analise_os import router as _analise_os_router  # noqa: E402
 
 router.include_router(_analise_os_router)
+
+# Produtividade da equipe (routes_produtividade.py)
+from app.ferramentas.routes_produtividade import router as _produtividade_router  # noqa: E402
+router.include_router(_produtividade_router)

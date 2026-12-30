@@ -11,13 +11,14 @@ const CURTO = {
   "acessos.usar": "Usar", "acessos.gerenciar": "Editar tudo",
   "procedimentos.consultar": "Consultar", "procedimentos.todos": "Todos os setores",
   "analise_os.ver": "Consultar", "analise_os.analisar": "Analisar",
+  "produtividade.ver": "Ver a própria", "produtividade.gerenciar": "Gestor",
   "escalation.infra": "Infraestrutura", "escalation.n2": "Operações (N2)",
   "ft.admin": "Permissões",
 };
-const IMPLICA = { "doc.editar": "doc.ver", "doc.senhas": "doc.ver", "doc.excluir": "doc.ver", "doc.solicitar": "doc.ver", "doc.tratar": "doc.ver", "passagem.gerenciar": "passagem.registrar", "acessos.gerenciar": "acessos.usar", "procedimentos.todos": "procedimentos.consultar", "analise_os.analisar": "analise_os.ver" };
+const IMPLICA = { "doc.editar": "doc.ver", "doc.senhas": "doc.ver", "doc.excluir": "doc.ver", "doc.solicitar": "doc.ver", "doc.tratar": "doc.ver", "passagem.gerenciar": "passagem.registrar", "acessos.gerenciar": "acessos.usar", "procedimentos.todos": "procedimentos.consultar", "analise_os.analisar": "analise_os.ver", "produtividade.gerenciar": "produtividade.ver" };
 // Colunas agrupadas no cabeçalho (prefixo do código -> grupo). Toda coluna tem
 // grupo; cada grupo ganha faixa de cor própria e linha separadora.
-const GRUPOS = { doc: "LifeGuard · Documentação", nvr: "LifeGuard · Documentação", passagem: "Passagem de plantão", acessos: "Acessos do setor", procedimentos: "Procedimentos", analise_os: "Análise de O.S.", escalation: "Escalation", ft: "Administração" };
+const GRUPOS = { doc: "LifeGuard · Documentação", nvr: "LifeGuard · Documentação", passagem: "Passagem de plantão", acessos: "Acessos do setor", procedimentos: "Procedimentos", analise_os: "Análise de O.S.", produtividade: "Produtividade", escalation: "Escalation", ft: "Administração" };
 const CHAVE = { nvr: "doc" }; // Gravadores entra no mesmo grupo da Documentação
 const grupoDe = (codigo) => { const pre = codigo.split(".")[0]; return GRUPOS[pre] ? (CHAVE[pre] || pre) : "outros"; };
 

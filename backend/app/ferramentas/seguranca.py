@@ -27,6 +27,8 @@ PERMISSOES = {
     "procedimentos.todos": "Procedimentos · consultar os POPs de todos os setores",
     "analise_os.ver": "Análise de O.S. · consultar painel, fila e retorno do técnico",
     "analise_os.analisar": "Análise de O.S. · assumir, preencher e concluir análises",
+    "produtividade.ver": "Produtividade · ver a própria (já liberado automaticamente para N1, N2 e Monitoramento depois de aberta à equipe)",
+    "produtividade.gerenciar": "Produtividade · ver a equipe, anotar e avisar (supervisor: só os próprios setores)",
     "escalation.infra": "Escalation · Infraestrutura (link externo)",
     "escalation.n2": "Escalation · Operações (N2)",
     "ft.admin": "Gerenciar permissões",
@@ -43,7 +45,8 @@ PRESETS = {
 IMPLICA = {"doc.editar": "doc.ver", "doc.senhas": "doc.ver", "doc.excluir": "doc.ver", "nvr.gerenciar": "doc.ver",
            "doc.solicitar": "doc.ver", "doc.tratar": "doc.ver",
            "passagem.gerenciar": "passagem.registrar", "acessos.gerenciar": "acessos.usar",
-           "procedimentos.todos": "procedimentos.consultar", "analise_os.analisar": "analise_os.ver"}
+           "procedimentos.todos": "procedimentos.consultar", "analise_os.analisar": "analise_os.ver",
+           "produtividade.gerenciar": "produtividade.ver"}
 
 
 def normalizar_permissoes(lista) -> list[str]:
@@ -68,6 +71,13 @@ def permissoes_do(db: Session, user: Colaborador) -> set[str]:
     equipes = [user.equipe] + (list(user.equipes_gerenciadas or []) if user.role == "supervisor" else [])
     if any(grupo_da_equipe(e) for e in equipes):
         perms.add("procedimentos.consultar")
+    # Produtividade: supervisor de N1, N2 ou Monitoramento gerencia os próprios setores; o
+    # colaborador vê só a dele, e apenas depois que o admin abre a tela para a equipe.
+    from app.ferramentas import produtividade
+    if user.role == "supervisor" and produtividade.equipes_medidas(equipes):
+        perms |= {"produtividade.ver", "produtividade.gerenciar"}
+    elif user.role == "colaborador" and produtividade.equipes_medidas([user.equipe]) and produtividade.liberada(db):
+        perms.add("produtividade.ver")
     return perms
 
 

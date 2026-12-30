@@ -11,6 +11,7 @@ import Passagem from "./Passagem";
 import Acessos from "./Acessos";
 import Procedimentos from "./Procedimentos";
 import AnaliseOs from "./AnaliseOs";
+import Produtividade from "./Produtividade";
 import EmConstrucao from "./EmConstrucao";
 import Solicitacoes from "./Solicitacoes";
 
@@ -23,6 +24,7 @@ export const PAGINAS_LIFEGUARD = [
   { id: "ft-acessos", grupo: "Setor", label: "Acessos do setor", permissao: "acessos.usar", render: () => createElement(Acessos) },
   { id: "ft-procedimentos", grupo: "Setor", label: "Procedimentos", permissao: "procedimentos.consultar", render: (acesso) => createElement(Procedimentos, { acesso }) },
   { id: "ft-analise-os", grupo: "Setor", label: "Análise de O.S.", permissao: "analise_os.ver", render: (acesso) => createElement(AnaliseOs, { acesso }) },
+  { id: "ft-produtividade", grupo: "Setor", label: "Produtividade", permissao: "produtividade.ver", render: (acesso) => createElement(Produtividade, { acesso }) },
   // http dentro do sistema (https) é bloqueado pelo navegador — por isso abre em aba nova
   { id: "ft-escalation-infra", grupo: "Setor", label: "Escalation Infraestrutura", permissao: "escalation.infra", link: "http://cet.soon.it:5000/publico" },
   { id: "ft-escalation-n2", grupo: "Setor", label: "Escalation Operações (N2)", permissao: "escalation.n2", render: () => createElement(EmConstrucao, { titulo: "Escalation Operações (N2)" }) },

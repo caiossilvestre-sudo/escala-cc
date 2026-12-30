@@ -203,17 +203,27 @@ def _dentro(ini_min: int, inicio: str, fim: str) -> bool:
     return a <= ini_min <= b if a <= b else (ini_min >= a or ini_min <= b)
 
 
+def _codigo_escala(db: Session, colaborador_id: str, dia: date_type) -> str | None:
+    """Código PUBLICADO da escala 5x2 no dia (rascunho do gerador não vale). None = sem escala lançada."""
+    from app.escala5x2.models import EscalaDia
+    r = db.query(EscalaDia).filter(EscalaDia.colaborador_id == colaborador_id, EscalaDia.data == dia).first()
+    if not r:
+        return None
+    return r.codigo_publicado if r.status == "rascunho" else r.codigo
+
+
 def _esta_de_servico(db: Session, c: Colaborador, dia: date_type, ini_min: int) -> bool:
     """A pessoa está trabalhando na hora em que o intervalo começa? Espelha a
     regra do Dashboard ("Quem está em expediente agora"): plantão do dia (ou da
-    madrugada de ontem) manda; senão 12x36 do Monitoramento; domingo/feriado só
-    com plantão; no resto, o horário normal. Folga aprovada, atestado e férias
+    madrugada de ontem) manda; senão 12x36 do Monitoramento; senão o dia da escala
+    5x2 publicada; sem escala lançada, domingo/feriado só com plantão e, no
+    resto, o horário normal. Folga aprovada, atestado e férias
     no dia cancelam o lembrete."""
     if db.query(SolicitacaoFolga).filter(SolicitacaoFolga.colaborador_id == c.id, SolicitacaoFolga.status == "aprovada", SolicitacaoFolga.data_solicitada == dia).first():
         return False
     if db.query(Atestado).filter(Atestado.colaborador_id == c.id, Atestado.data_inicio <= dia, Atestado.data_fim >= dia).first():
         return False
-    if db.query(Ferias).filter(Ferias.colaborador_id == c.id, Ferias.status == "aprovada", Ferias.data_inicio <= dia, Ferias.data_fim >= dia).first():
+    if db.query(Ferias).filter(Ferias.colaborador_id == c.id, Ferias.status.in_(("aprovada", "enviado_rh")), Ferias.data_inicio <= dia, Ferias.data_fim >= dia).first():
         return False
 
     ontem = dia - timedelta(days=1)
@@ -236,6 +246,17 @@ def _esta_de_servico(db: Session, c: Colaborador, dia: date_type, ini_min: int) 
         if dia >= c.ciclo_12x36_inicio and (dia - c.ciclo_12x36_inicio).days % 2 == 0:
             return ini_min >= _min_do_dia(c.horario_inicio) if cruza else _dentro(ini_min, c.horario_inicio, c.horario_fim)
         return False
+
+    # Escala 5x2 publicada: vale o que está no dia (T/P trabalha; F, FC, FS, FE, TR... não).
+    # Sem isso a pessoa recebia lembrete na folga da semana e não recebia no domingo trabalhado.
+    cruza = c.horario_fim < c.horario_inicio
+    if cruza and ini_min <= _min_do_dia(c.horario_fim) and _codigo_escala(db, c.id, ontem) in ("T", "P"):
+        return True  # madrugada do turno que começou ontem
+    codigo = _codigo_escala(db, c.id, dia)
+    if codigo:
+        if codigo not in ("T", "P"):
+            return False
+        return ini_min >= _min_do_dia(c.horario_inicio) if cruza else _dentro(ini_min, c.horario_inicio, c.horario_fim)
 
     feriado = db.query(Feriado).filter(Feriado.data == dia).all()
     if dia.weekday() == 6 or any(f.tipo == "obrigatorio" or f.trabalha for f in feriado):

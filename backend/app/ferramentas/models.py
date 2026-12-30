@@ -385,3 +385,17 @@ class FtOsContato(Base):
     resultado = Column(String, nullable=False)              # normal | insatisfeito | com_problema | sem_contato
     observacao = Column(Text, nullable=True)
     criado_em = Column(DateTime, default=datetime.utcnow, index=True)
+
+
+# ------------------------------------------------------- Produtividade
+class FtProdAnotacao(Base):
+    """Informação que a supervisão registra na produtividade de uma pessoa, ligada a um dia.
+    Cada uma gera um aviso (painel + Teams individual); a leitura é a do próprio aviso."""
+    __tablename__ = "ft_prod_anotacoes"
+    id = Column(String, primary_key=True, default=gen_id)
+    colaborador_id = Column(String, ForeignKey("colaboradores.id"), nullable=False, index=True)
+    data = Column(Date, nullable=False, index=True)
+    texto = Column(Text, nullable=False)
+    autor_id = Column(String, ForeignKey("colaboradores.id"), nullable=False)
+    aviso_id = Column(String, nullable=True)
+    criado_em = Column(DateTime, default=datetime.utcnow)
