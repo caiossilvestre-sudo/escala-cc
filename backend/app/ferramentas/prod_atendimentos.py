@@ -293,10 +293,13 @@ def mensagem_semana(db: Session, c: Colaborador, hoje: date) -> str | None:
     p = lambda n, um, varios: f"{n} {um if n == 1 else varios}"  # noqa: E731
     linhas = [f"Olha lá seus indicadores da semana, {c.nome.split()[0].capitalize()}! 📊",
               " · ".join([f"{ini:%d/%m} a {fim:%d/%m}", p(trab, "dia trabalhado", "dias trabalhados")] + ([p(a["F"], "folga", "folgas")] if a["F"] else []) + ([f"{a['FS']} FS"] if a["FS"] else [])), ""]
+    linhas.append(f"📊 Total: {p(r['total'], 'atendimento', 'atendimentos')}")  # a soma das linhas de baixo, igual ao gráfico
     for k, nome in (("wa", "💬 WhatsApp"), ("tel", "📞 Telefone")):
         linhas.append(f"{nome}: {p(r[k]['n'], 'atendimento', 'atendimentos')}" + (f" · TME {_t(r[k]['tme'])} · TMA {_t(r[k]['tma'])}" if r[k]["n"] else ""))
     if r["tecnicos"]["n"]:
         linhas.append(f"🔧 Técnicos: {p(r['tecnicos']['n'], 'atendimento', 'atendimentos')}")
+    if r["ativos"]:
+        linhas.append(f"📤 Feitos por você: {p(r['ativos'], 'atendimento', 'atendimentos')}")
     if r["avaliacoes"]:
         linhas.append(f"⭐ Satisfação: {_n(r['satisfacao'])} ({p(r['avaliacoes'], 'avaliação', 'avaliações')})")
     linhas.append(f"📝 Com motivo: {_n(r['motivo'])} (meta 95%)")
