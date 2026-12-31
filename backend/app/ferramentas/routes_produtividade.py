@@ -180,7 +180,11 @@ def individual(ini: date, fim: date, colaborador_id: str | None = None, hora: in
     # sem escala lançada (antes de 14/12/2026), o dia com atendimento vale como trabalhado
     bloco_zam, zam = _zammad(db, alvo, time, ini, fim, hora)
     aus = PR.contar_ausencias(cods.get((alvo.id, x["data"])) or ("T" if x["at"] or x["os"] else None) for x in dias)
+    janela = AT.janela_remota(db)
+    do_setor = [o for o in oss if o["colaborador_id"] in ids]
     return {
+        "remota": {"eu": AT.remota(por.get(alvo.id, []), minhas, janela), "equipe": AT.remota([r for ls in por.values() for r in ls], do_setor, janela), "meta": AT.META_REMOTA[PR.setor(alvo.equipe)],
+                   "de": janela[0], "ate": janela[1]} if hora is None else None,
         "pessoa": {"id": alvo.id, "nome": alvo.nome, "setor": PR.setor(alvo.equipe), "horario": f"{alvo.horario_inicio} às {alvo.horario_fim}", "escala": alvo.escala_tipo},
         "ini": ini, "fim": fim, "inicio_os": comeco, "inicio_analise": PR.INICIO_OS, "gestor": _gestor(user), "liberada": PR.liberada(db),
         "ausencias": aus, "atend": _atend(db, alvo, por, ini, fim, zam, None if hora is None else AT.da_equipe(db, time, ini, fim, hora)), "zammad": bloco_zam,
@@ -202,13 +206,14 @@ def equipe(ini: date, fim: date, db: Session = Depends(get_db), user: Colaborado
     ch, ch_fora = ZM.ler(db, ini, fim)
     zam = {i: ZM.resumo(cs) for i, cs in ch.items()}
     dias_at = {i: {r["dia"] for r in ls if AT.total(r)} for i, ls in por.items()}
+    janela = AT.janela_remota(db)
     placar = {}
     for s in ("N1", "N2", "Monitoramento"):
         do_setor = {c.id for c in todos if PR.setor(c.equipe) == s}
         placar |= AT.placar(s, {i: ls for i, ls in por.items() if i in do_setor}, zam)
     saida = [{"id": c.id, "nome": c.nome, "setor": PR.setor(c.equipe),
               "ausencias": PR.contar_ausencias(cods.get((c.id, d)) or ("T" if d in dias_at.get(c.id, ()) or (c.id, d) in abriu else None) for d in (ini + timedelta(days=k) for k in range(n_dias))),
-              "atend": AT.resumo(AT.juntar(por.get(c.id, []))), "zammad": zam.get(c.id), "pontos": placar[c.id]["total"] if c.id in placar else None,
+              "atend": AT.resumo(AT.juntar(por.get(c.id, []))), "remota": AT.remota(por.get(c.id, []), [o for o in oss if o["colaborador_id"] == c.id], janela), "zammad": zam.get(c.id), "pontos": placar[c.id]["total"] if c.id in placar else None,
               "os": PR.resumo_os([o for o in oss if o["colaborador_id"] == c.id])} for c in gente]
     fora = Counter(o["por"] for o in oss if o["por"] and not o["colaborador_id"])
     if user.role == "admin":

@@ -11,7 +11,7 @@ import re
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import and_, case, func
+from sqlalchemy import and_, case, func, or_
 from sqlalchemy.orm import Session
 
 from app.db.models import Aviso, Colaborador
@@ -29,6 +29,7 @@ MAX_LOTE = 2000
 _TEC = re.compile(r"ASSISTENCIA TECNICA|INSTALADOR|\bCOP\b")
 _REDE = re.compile(r"MANUTENCAO (DE )?REDE|LINK EXTERNO|\bLOS\b|ROMPIMENTO|ATENUA|MASSIV")
 _RUIDO = re.compile(r"PAROU DE INTERAGIR|CONTATO SEM SUCESSO|^TESTE$|DISCAGEM INCORRETA")
+META_REMOTA = {"N1": 80, "N2": 80, "Monitoramento": None}  # a da proposta de PLR 2027; ainda não pontua
 META = {"N1": {"tel": 58, "wa": 72, "sat": 92, "motivo": 95, "volta": 5},
         "N2": {"tel": 92, "wa": 90, "sat": 95, "motivo": 95, "volta": 5},
         "Monitoramento": {"tel": None, "wa": None, "sat": None, "motivo": 95, "volta": 5}}
@@ -147,6 +148,8 @@ def _medidas(corte: date) -> dict:
     nao_tec = At.tecnico == 0
     m |= {"ativos": _se(and_(At.recebido == 0, nao_tec)), "tec": _se(At.tecnico == 1), "tec_dn": _se(and_(At.tecnico == 1, At.duracao.isnot(None))), "tec_ds": _se(and_(At.tecnico == 1, At.duracao.isnot(None)), At.duracao),
           "ava": _se(and_(nao_tec, At.avaliado == 1)), "boa": _se(and_(nao_tec, At.nota_boa == 1)), "enc": _se(and_(nao_tec, At.encerrado == 1)), "mot": _se(and_(nao_tec, At.com_motivo == 1)),
+          # suporte técnico de verdade, com rede e LOS (que também viram O.S.): base da resolução remota
+          "st": _se(and_(cli, At.encerrado == 1, or_(At.assuntos.like("ST %"), At.assuntos.like("%|ST %")))),
           "sup": _se(At.suporte == 1), "vm": _se(and_(At.suporte == 1, At.voltou_mesmo == 1)), "vo": _se(and_(At.suporte == 1, At.voltou_outro == 1)),
           "supf": _se(and_(At.suporte == 1, At.dia <= corte)), "vmf": _se(and_(At.suporte == 1, At.dia <= corte, At.voltou_mesmo == 1)), "vof": _se(and_(At.suporte == 1, At.dia <= corte, At.voltou_outro == 1))}
     return m
@@ -238,6 +241,28 @@ def placar(setor: str, por: dict, zam: dict | None = None) -> dict:
     return {i: p for i, (t, d) in tot.items() if (p := pontos(setor, t, d, media, (zam or {}).get(i)))}
 
 
+def janela_remota(db: Session) -> tuple[date, date]:
+    """Dias em que há atendimento e O.S. com quem abriu: do início das O.S. até a véspera da última importação do IXC."""
+    from app.ferramentas.routes_analise_os import ultima_importacao
+    u, ini = ultima_importacao(db), PR.inicio_os(db)
+    ixc = (datetime.fromisoformat(u["em"]) - timedelta(hours=3)).date() - timedelta(days=1) if u else ini - timedelta(days=1)
+    return ini, min(ixc, ate(db) or ixc)
+
+
+def remota(linhas, oss, janela: tuple[date, date]) -> dict | None:
+    """Resolução remota: atendimentos de suporte do cliente (motivo ST, encerrados) menos as O.S. que a pessoa abriu.
+    O "real" devolve as evitadas: a O.S. foi aberta, mas a equipe resolveu sem o técnico ir.
+    É por quantidade, não caso a caso: a O.S. raramente traz o protocolo do Comunica preenchido."""
+    ini, fim = janela
+    base = sum(r["st"] for r in linhas if ini <= r["dia"] <= fim)
+    if not base:
+        return None
+    minhas = [o for o in oss if ini <= o["dia"] <= fim]
+    evitadas = sum(1 for o in minhas if o["situacao"] == "evitada")
+    sem, real = max(0, base - len(minhas)), max(0, base - len(minhas) + evitadas)
+    return {"base": base, "os": len(minhas), "evitadas": evitadas, "sem_os": sem, "pct": _pct(sem, base), "sem_visita": real, "real": _pct(real, base)}
+
+
 # -------------------------------------------------------- resumo da semana
 
 def semana_passada(hoje: date) -> tuple[date, date]:
@@ -280,7 +305,8 @@ def mensagem_semana(db: Session, c: Colaborador, hoje: date) -> str | None:
     time = [x for x in PR.medidos(db) if PR.setor(x.equipe) == setor]
     por = da_equipe(db, time, ini, fim)
     minhas = por.get(c.id, [])
-    r, os_ = resumo(juntar(minhas)), PR.resumo_os([o for o in PR.ler_os(db, ini, fim) if o["colaborador_id"] == c.id])
+    minhas_os = [o for o in PR.ler_os(db, ini, fim) if o["colaborador_id"] == c.id]
+    r, os_ = resumo(juntar(minhas)), PR.resumo_os(minhas_os)
     from app.ferramentas import prod_zammad as ZM
     zam = {i: ZM.resumo(cs) for i, cs in ZM.ler(db, ini, fim)[0].items()}
     z = zam.get(c.id)
@@ -305,6 +331,9 @@ def mensagem_semana(db: Session, c: Colaborador, hoje: date) -> str | None:
     linhas.append(f"📝 Com motivo: {_n(r['motivo'])} (meta 95%)")
     if os_["abertas"]:
         linhas.append(f"🧾 O.S.: {p(os_['abertas'], 'aberta', 'abertas')} · {p(os_['situacoes']['evitada'], 'evitada', 'evitadas')} · {os_['com_falta']} com informação faltando")
+    rem = remota(minhas, minhas_os, janela_remota(db))
+    if rem:
+        linhas.append(f"🏠 Resolução remota: {_n(rem['pct'])} · {rem['sem_os']} de {rem['base']} sem abrir O.S." + (f" · real {_n(rem['real'])} com {p(rem['evitadas'], 'evitada', 'evitadas')}" if rem["evitadas"] else "") + (f" (meta {META_REMOTA[setor]}%)" if META_REMOTA[setor] else ""))
     if z:
         linhas.append(f"🎫 Zammad: {p(z['n'], 'chamado', 'chamados')} · {_n(z['no_prazo'])} tratados em até 4h (meta {ZM.META}%)")
     pts = placar(setor, por, zam).get(c.id)
