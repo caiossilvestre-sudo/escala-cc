@@ -12,7 +12,7 @@ from app.db.models import Colaborador
 from app.ferramentas import analise_os as A
 from app.ferramentas.models import FtProdOs as Os
 
-CHAVE_ATE = "produtividade_os_ate"
+CHAVE_ETAPAS = "produtividade_os_etapas"  # trimestres já gravados: "4,3"
 INICIO = date(2026, 1, 1)
 
 
@@ -43,9 +43,38 @@ def gravar_lote(db: Session, linhas: list) -> dict:
     return {"novas": len(fichas) - len(ja), "atualizadas": len(ja), "ignoradas": len(linhas) - len(fichas)}
 
 
-def plano() -> dict:
+def etapas() -> dict[int, tuple[date, date]]:
+    """A busca é por trimestre: cada uma leva poucos minutos, menos que a sessão dos dois sistemas."""
     from app.ferramentas.produtividade import INICIO_OS
-    return {"de": INICIO, "ate": INICIO_OS - timedelta(days=1)}
+    return {1: (INICIO, date(2026, 3, 31)), 2: (date(2026, 4, 1), date(2026, 6, 30)), 3: (date(2026, 7, 1), date(2026, 9, 30)), 4: (date(2026, 10, 1), INICIO_OS - timedelta(days=1))}
+
+
+def feitas(db: Session) -> set[int]:
+    from app.ferramentas.produtividade import _config
+    return {int(x) for x in (_config(db, CHAVE_ETAPAS) or "").split(",") if x}
+
+
+def concluir(db: Session, de: date, ate: date) -> list[int]:
+    """Marca os trimestres que o período gravado cobre inteiros."""
+    from app.ferramentas.produtividade import gravar_config
+    novas = feitas(db) | {n for n, (a, b) in etapas().items() if de <= a and ate >= b}
+    gravar_config(db, CHAVE_ETAPAS, ",".join(str(n) for n in sorted(novas)))
+    return sorted(novas)
+
+
+def comeco(db: Session) -> date | None:
+    """Desde quando o histórico é contínuo até a Análise. Trimestre solto, com buraco depois dele, ainda não conta."""
+    ini, prontas = None, feitas(db)
+    for n in (4, 3, 2, 1):
+        if n not in prontas:
+            break
+        ini = etapas()[n][0]
+    return ini
+
+
+def situacao(db: Session) -> list[dict]:
+    prontas = feitas(db)
+    return [{"n": n, "de": a, "ate": b, "pronto": n in prontas, "registros": db.query(Os).filter(Os.dia >= a, Os.dia <= b).count()} for n, (a, b) in etapas().items()]
 
 
 def _equipe(db: Session) -> set[str]:

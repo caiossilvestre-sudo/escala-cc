@@ -159,7 +159,7 @@ def ler_os(db: Session, ini: date, fim: date) -> list[dict]:
 
 def inicio_os(db: Session) -> date:
     from app.ferramentas import prod_os
-    return prod_os.INICIO if _config(db, prod_os.CHAVE_ATE) else INICIO_OS
+    return prod_os.comeco(db) or INICIO_OS
 
 
 def resumo_os(lista: list[dict]) -> dict:

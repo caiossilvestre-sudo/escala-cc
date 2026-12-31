@@ -9,6 +9,7 @@ import "./produtividade.css";
 
 const B = "/ferramentas/produtividade";
 const LOTE = 1000;
+const MESES3 = ["Janeiro a março", "Abril a junho", "Julho a setembro", "Outubro a dezembro"];
 // de onde a mensagem chega decide a fonte
 const FONTES = {
   [COMUNICA]: { id: "comunica", nome: "Comunica", itens: "atendimentos", campos: 13, quem: 10, url: `${COMUNICA}/analytics/customer-service` },
@@ -33,8 +34,9 @@ export default function ProdutividadeDados() {
   const [pessoas, setPessoas] = useState([]);
   const [sobre, setSobre] = useState(false);
   const plano = useRef(null);
+  const etapa = useRef(null); // trimestre pedido ao IXC
 
-  const carregar = useCallback(() => api.get(`${B}/dados`).then((r) => { setD(r); plano.current = r.pode_script ? { [COMUNICA]: { de: r.comunica.de, ate: r.comunica.ate }, [ZAMMAD]: { de: r.zammad.de, ate: r.zammad.ate }, [IXC]: { de: r.ixc.de, ate: r.ixc.ate } } : null; setErro(""); }).catch((e) => setErro(e.message)), []);
+  const carregar = useCallback(() => api.get(`${B}/dados`).then((r) => { setD(r); plano.current = r.pode_script ? { [COMUNICA]: { de: r.comunica.de, ate: r.comunica.ate }, [ZAMMAD]: { de: r.zammad.de, ate: r.zammad.ate }} : null; setErro(""); }).catch((e) => setErro(e.message)), []);
   useEffect(() => { carregar(); api.get(`${B}/pessoas`).then((r) => setPessoas(r.pessoas)).catch(() => {}); }, [carregar]);
 
   // só aceita mensagem vinda do Comunica, do Zammad ou do IXC e só abre a prévia: quem grava é a pessoa
@@ -43,7 +45,7 @@ export default function ProdutividadeDados() {
     const ouvir = (e) => {
       const fonte = FONTES[e.origin];
       if (!fonte || !e.source || !e.data || !plano.current) return;
-      if (e.data.tipo === "pr-plano") e.source.postMessage({ tipo: "pr-plano-ok", ...plano.current[e.origin] }, e.origin);
+      if (e.data.tipo === "pr-plano" && (e.origin !== IXC || etapa.current)) e.source.postMessage({ tipo: "pr-plano-ok", ...(e.origin === IXC ? etapa.current : plano.current[e.origin]) }, e.origin);
       if (e.data.tipo === "pr-dados" && Array.isArray(e.data.linhas) && e.data.id !== ultimo) { ultimo = e.data.id; setErro(""); setLote({ fonte, de: String(e.data.de), ate: String(e.data.ate), linhas: e.data.linhas.filter((l) => Array.isArray(l) && l.length === fonte.campos) }); }
       if ((e.data.tipo === "pr-dados" || e.data.tipo === "pr-chegou") && e.data.id === ultimo) e.source.postMessage({ tipo: "pr-recebido" }, e.origin);
     };
@@ -68,7 +70,7 @@ export default function ProdutividadeDados() {
   const gravar = async () => {
     setErro("");
     try {
-      const { linhas, ate, fonte } = lote;
+      const { linhas, de, ate, fonte } = lote;
       for (let i = 0; i < linhas.length; i += LOTE) {
         setPasso({ texto: `Gravando ${fonte.itens}`, feito: i, de: linhas.length });
         await api.post(`${B}/${fonte.id}/lote`, { linhas: linhas.slice(i, i + LOTE) });
@@ -80,7 +82,7 @@ export default function ProdutividadeDados() {
         setPasso({ texto: `Calculando quem voltou em 30 dias (${mesBR(meses[i])})`, feito: i, de: meses.length });
         await api.post(`${B}/comunica/retorno`, { mes: meses[i] });
       }
-      await api.post(`${B}/${fonte.id}/concluir`, { ate, total: linhas.length });
+      await api.post(`${B}/${fonte.id}/concluir`, { de, ate, total: linhas.length });
       setLote(null);
       showToast(`Dados do ${fonte.nome} atualizados.`);
     } catch (e) { setErro(`${e.message} Nada se perdeu: clique em Gravar de novo.`); }
@@ -106,8 +108,8 @@ export default function ProdutividadeDados() {
   };
   const favorito = useCallback((el) => { if (el) el.setAttribute("href", atalhoFavorito()); }, []);
   const copiar = async (texto, ok) => { try { await navigator.clipboard.writeText(texto); showToast(ok); } catch (_) { showToast("O navegador não deixou copiar."); } };
-  const abrir = (fonte) => { window.name = "suporte_tecnico"; const p = d[fonte.id];
-    window.open(fonte.id === "comunica" ? `${fonte.url}?pr=${p.de}.${p.ate}` : fonte.url, `${fonte.id}_life`); showToast(`${fonte.nome} aberto em outra aba. Lá, clique no favorito "Enviar produtividade".`); };
+  const abrir = (fonte, trimestre) => { etapa.current = trimestre || null; window.name = "suporte_tecnico"; const p = trimestre || d[fonte.id];
+    window.open(fonte.id !== "zammad" ? `${fonte.url}?pr=${p.de}.${p.ate}` : fonte.url, `${fonte.id}_life`); showToast(`${fonte.nome} aberto em outra aba. Lá, clique no favorito "Enviar produtividade".`); };
   const ligar = async (ok) => {
     setConfirma(null);
     if (!ok) return;
@@ -180,9 +182,15 @@ export default function ProdutividadeDados() {
             <div className="pr-linha" style={{ gridTemplateColumns: "1fr auto" }}><span><b>IXC</b> · O.S., pela Análise de O.S.</span><span>{d.ixc_em ? dataHora(d.ixc_em) : "sem importação"}</span></div>
             <div className="pr-linha" style={{ gridTemplateColumns: "1fr auto" }}><span><b>PRTG</b> · alarmes</span><span className="pr-mudo">a construir</span></div>
             <h3 className="pr-titulo" style={{ marginTop: 18 }}>O.S. de 2026, antes da Análise</h3>
-            <p className="pr-mudo">Completa o ano com as O.S. do IXC de {formatBR(d.ixc.de)} a {formatBR(d.ixc.ate)}: quantas cada um abriu, o motivo e o desfecho. É uma vez só.</p>
-            <p style={{ fontSize: 13 }}>{d.ixc.importado_ate ? <span className="pill aprovada">Completo · {num(d.ixc.registros)} O.S.</span> : "Leva cerca de 20 minutos. A aba do IXC precisa ficar na tela. Se o IXC deslogar, entre de novo e clique no favorito: ele continua do mês em que parou."}</p>
-            {d.pode_script && <button type="button" className={`btn ${d.ixc.importado_ate ? "btn-ghost" : "btn-primary"}`} disabled={!!passo} onClick={() => abrir(FONTES[IXC])}>{d.ixc.importado_ate ? "Buscar de novo" : "Buscar as O.S. de 2026"}</button>}
+            <p className="pr-mudo">Completa o ano com as O.S. do IXC: quantas cada um abriu, o motivo e o desfecho. São 4 etapas de uns 6 minutos: busque, confira a prévia, grave e passe para a próxima. A aba do IXC precisa ficar na tela.</p>
+            {[...d.ixc.etapas].reverse().map((t) => (
+              <div key={t.n} className="pr-linha" style={{ gridTemplateColumns: "1fr auto auto", alignItems: "center" }}>
+                <span><b>{MESES3[t.n - 1]}</b><br /><small className="pr-mudo">{formatBR(t.de)} a {formatBR(t.ate)}</small></span>
+                {t.pronto ? <span className="pill aprovada">{num(t.registros)} O.S.</span> : <span className="pill ft-desc">falta</span>}
+                {d.pode_script ? <button type="button" className={`btn btn-sm ${t.pronto ? "btn-ghost" : "btn-primary"}`} disabled={!!passo || !!lote} onClick={() => abrir(FONTES[IXC], { de: t.de, ate: t.ate })}>{t.pronto ? "Refazer" : "Buscar"}</button> : <span />}
+              </div>
+            ))}
+            {d.ixc.etapas.some((t) => t.pronto) && !d.ixc.etapas.every((t) => t.pronto) && <p className="pr-mudo" style={{ marginTop: 8 }}>Comece pelo trimestre mais recente: os números só usam o que está completo e emendado até hoje.</p>}
             <h3 className="pr-titulo" style={{ marginTop: 18 }}>Clientes com muitos pontos</h3>
             <p className="pr-mudo">Órgãos públicos e outros clientes com vários pontos ligam por problemas diferentes e distorcem o retorno em 30 dias. Os códigos do IXC listados aqui ficam fora dessa conta.</p>
             {multi === null ? <p style={{ fontSize: 13 }}>{d.multiponto.length ? d.multiponto.join(", ") : "Nenhum código."} <button type="button" className="ft-link" onClick={() => setMulti(d.multiponto.join(", "))}>Editar</button></p> : (

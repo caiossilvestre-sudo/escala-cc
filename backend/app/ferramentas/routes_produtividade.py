@@ -323,7 +323,7 @@ def dados(db: Session = Depends(get_db), user: Colaborador = Depends(ADMIN)):
     seg = fim + timedelta(days=1)
     enviados = db.query(Aviso).filter(Aviso.tipo == "produtividade_semana", Aviso.data == seg).count()
     ixc = ultima_importacao(db)
-    return {"pode_script": pode_script(user), "hoje": hoje, "comunica": {**AT.plano(db), "importado_ate": AT.ate(db), "registros": db.query(AT.At).count()}, "zammad": {**ZM.plano(db), "importado_ate": ZM.ate(db), "registros": db.query(ZM.Ch).count()}, "ixc": {**HO.plano(), "importado_ate": PR._config(db, HO.CHAVE_ATE), "registros": db.query(HO.Os).count()}, "ixc_em": ixc["em"] if ixc else None,
+    return {"pode_script": pode_script(user), "hoje": hoje, "comunica": {**AT.plano(db), "importado_ate": AT.ate(db), "registros": db.query(AT.At).count()}, "zammad": {**ZM.plano(db), "importado_ate": ZM.ate(db), "registros": db.query(ZM.Ch).count()}, "ixc": {"etapas": HO.situacao(db)}, "ixc_em": ixc["em"] if ixc else None,
             "liberada": PR.liberada(db), "envio": PR._config(db, AT.CHAVE_ENVIO) == "1", "semana": {"ini": ini, "fim": fim, "falta": AT.falta_para_enviar(db, hoje), "enviados": enviados, "pessoas": len(PR.medidos(db))},
             "multiponto": sorted(AT.multiponto(db), key=int)}
 
@@ -347,6 +347,7 @@ def comunica_retorno(body: MesIn, db: Session = Depends(get_db), user: Colaborad
 
 
 class ConcluirIn(BaseModel):
+    de: date | None = None
     ate: date
     total: int = Field(ge=0)
 
@@ -383,7 +384,11 @@ def ixc_lote(body: LoteIn, db: Session = Depends(get_db), user: Colaborador = De
 
 @router.post("/ixc/concluir")
 def ixc_concluir(body: ConcluirIn, request: Request, db: Session = Depends(get_db), user: Colaborador = Depends(exigir_script_prod)):
-    return _concluir(db, request, user, body, "ixc", HO.CHAVE_ATE, None)
+    if not body.de:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Faltou o início do período.")
+    prontas = HO.concluir(db, body.de, body.ate)
+    log_action(db, request, user, "produtividade_ixc", "configuracao", HO.CHAVE_ETAPAS, {"de": str(body.de), "ate": str(body.ate), "total": body.total})
+    return {"etapas": prontas}
 
 
 class EnvioIn(BaseModel):

@@ -93,7 +93,7 @@ function coletor(destino) {
   const lerIxc = async (plano) => {
     // guarda no navegador cada mês lido: se parar ou o IXC deslogar, clicar de novo continua do mês em que parou
     const lido = await guardado().then((c) => c.match("/lido")).then((x) => x && x.json()).catch(() => null);
-    const g0 = lido ? { quem: new Map(lido.quem), os: new Map(lido.os), feitos: new Set(lido.feitos) } : { quem: new Map(), os: new Map(), feitos: new Set() };
+    const g0 = lido && Date.now() - (lido.em || Date.now()) < 48 * 3600e3 ? { quem: new Map(lido.quem), os: new Map(lido.os), feitos: new Set(lido.feitos) } : { quem: new Map(), os: new Map(), feitos: new Set() };
     const ate = async (f, s, erro) => { for (let i = 0; i < s * 4; i += 1) { const v = f(); if (v) return v; await espera(250); } throw new Error(erro); };
     const enviar = XMLHttpRequest.prototype.send;
     const abrirPedido = XMLHttpRequest.prototype.open;
@@ -135,7 +135,7 @@ function coletor(destino) {
       for (let p = 0; p < 60; p += 1) {
         const antes = todas.size;
         [...g.querySelectorAll("tr.tableRow")].forEach((r) => { const l = colunas.map((c) => { const x = r.querySelector(`td[abbr="${c}"]`); return x ? x.textContent.trim() : ""; }); if (/^\d+$/.test(l[0])) todas.set(l[0], l); });
-        diz(`lendo ${rotulo}: ${todas.size} de ${pos(g).total}. ${g0.os.size} O.S. prontas. Meses prontos: ${g0.feitos.size}. Deixe esta aba na tela.`);
+        diz(`lendo ${rotulo}: ${todas.size} de ${pos(g).total}. ${g0.os.size} O.S. prontas. Meses prontos: ${meses.filter((m) => g0.feitos.has(m)).length} de ${meses.length}. Deixe esta aba na tela.`);
         if (todas.size >= pos(g).total || (p && todas.size === antes)) break;
         const { de } = pos(g);
         g.querySelector(".pPageButtons .fa-forward").click();
@@ -147,12 +147,14 @@ function coletor(destino) {
       return [...todas.values()];
     };
     const dia = (t) => new Date(t).toISOString().slice(0, 10).split("-").reverse().join("/");
+    const meses = partes(plano.de, plano.ate).map(([ini, fim]) => `${mesBr(ini)}-${dia(fim)}`);
     try {
       for (const [ini, fim] of partes(plano.de, plano.ate)) {
         const mes = `${mesBr(ini)}-${dia(fim)}`;
         for (let vez = 1; !g0.feitos.has(mes); vez += 1) {
           try {
-            const quem = await listar("Atendimentos", [["su_ticket.data_criacao", ">=", dia(ini), true], ["su_ticket.data_criacao", "<", dia(fim), true], ["su_oss_assunto.assunto", "~", "ST - "], ["su_ticket.id_wfl_processo", "!=", "0"]], ["su_ticket.id", "su_oss_assunto.assunto", "usuarios.nome"], `quem abriu em ${mesBr(ini)}`);
+            // 3 dias antes: a O.S. do dia 1º pode vir de um atendimento do mês anterior
+            const quem = await listar("Atendimentos", [["su_ticket.data_criacao", ">=", dia(ini - 3 * 86400e3), true], ["su_ticket.data_criacao", "<", dia(fim), true], ["su_oss_assunto.assunto", "~", "ST - "], ["su_ticket.id_wfl_processo", "!=", "0"]], ["su_ticket.id", "su_oss_assunto.assunto", "usuarios.nome"], `quem abriu em ${mesBr(ini)}`);
             quem.forEach(([id, assunto, nome]) => g0.quem.set(id, [assunto, nome]));
             const oss = await listar("Ordens de serviço", [["empresa_setor.setor", "~", "téc"], ["su_oss_chamado.data_abertura", ">=", dia(ini), true], ["su_oss_chamado.data_abertura", "<", dia(fim), true]], ["su_oss_chamado.id", "su_oss_chamado.status", "su_oss_chamado.data_abertura", "funcionarios.funcionario", "su_diagnostico.descricao", "su_oss_chamado.id_ticket"], `O.S. de ${mesBr(ini)}`);
             oss.forEach(([id, status, abertura, executor, diagnostico, ticket]) => {
@@ -160,12 +162,13 @@ function coletor(destino) {
               if (q && d) g0.os.set(id, [id, status, `${d[3]}-${d[2]}-${d[1]}T12:00:00Z`, q[1] || null, executor || null, diagnostico || null, q[0] || null]);
             });
             g0.feitos.add(mes);
-            await guardado().then((c) => c.put("/lido", new Response(JSON.stringify({ quem: [...g0.quem], os: [...g0.os], feitos: [...g0.feitos] })))).catch(() => {});
-          } catch (e) { if (vez >= 3) throw new Error(`${e.message} Já li ${g0.feitos.size} meses: clique no favorito de novo para continuar. Se o IXC deslogou, entre primeiro.`); await espera(4000); }
+            await guardado().then((c) => c.put("/lido", new Response(JSON.stringify({ em: Date.now(), quem: [...g0.quem], os: [...g0.os], feitos: [...g0.feitos] })))).catch(() => {});
+          } catch (e) { if (vez >= 3) throw new Error(`${e.message} Já li ${meses.filter((m) => g0.feitos.has(m)).length} de ${meses.length} meses: clique no favorito de novo para continuar. Se o IXC deslogou, entre primeiro.`); await espera(4000); }
         }
       }
     } finally { XMLHttpRequest.prototype.send = enviar; XMLHttpRequest.prototype.open = abrirPedido; }
-    return [...g0.os.values()];
+    // o que foi lido fica guardado por 2 dias: se a entrega falhar, clicar de novo entrega na hora
+    return [...g0.os.values()].filter((l) => l[2].slice(0, 10) >= plano.de && l[2].slice(0, 10) <= plano.ate);
   };
   const conversar = async (janela, envio, resposta, segundos) => {
     let dado = null;
@@ -183,7 +186,7 @@ function coletor(destino) {
     const ontem = new Date(Date.now() - 27 * 3600e3).toISOString().slice(0, 10);
     diz("qual período? ");
     const campo = (v) => { const i = document.createElement("input"); i.type = "date"; i.max = ontem; i.value = v; i.style.cssText = "margin:0 6px;padding:6px;border-radius:6px;border:0;color:#222;background:#fff"; faixa.appendChild(i); return i; };
-    const [de, ate] = fonte === "ixc" ? [campo("2026-01-01"), campo("2026-12-22")] : [campo(`${ontem.slice(0, 8)}01`), campo(ontem)];
+    const [de, ate] = fonte === "ixc" ? [campo("2026-10-01"), campo("2026-12-22")] : [campo(`${ontem.slice(0, 8)}01`), campo(ontem)];
     const b = document.createElement("button");
     b.textContent = "Buscar";
     b.style.cssText = "background:#E8762D;color:#fff;border:0;border-radius:8px;padding:8px 14px;font:600 14px sans-serif;cursor:pointer";
@@ -214,7 +217,6 @@ function coletor(destino) {
       const ok = janela && (await conversar(janela, { tipo: "pr-dados", id, de: plano.de, ate: plano.ate, linhas }, "pr-recebido", 1) || await conversar(janela, { tipo: "pr-chegou", id }, "pr-recebido", 60));
       if (ok) diz(`pronto! ${quantos}. Volte para o Suporte Técnico e confira a prévia.`);
       else { baixar({ fonte, de: plano.de, ate: plano.ate, linhas }); diz(`pronto! ${quantos}. O arquivo foi baixado: solte ele na tela Atualizar dados do Suporte Técnico.`); some = 60000; }
-      if (fonte === "ixc") await caches.delete("suporte_tecnico_produtividade").catch(() => {});
     } catch (e) { diz(`parou: ${e.message}`); some = 30000; }
     window.__coletorAt = false;
     setTimeout(() => faixa.remove(), some);
