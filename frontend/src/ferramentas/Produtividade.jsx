@@ -15,7 +15,7 @@ const SIT = {
 const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 const pct = (a, b) => (b ? `${((100 * a) / b).toFixed(1).replace(".", ",")}%` : "—");
-const TIPOS = [["tel", "Telefone", "#2F6FE8"], ["wa", "WhatsApp", "#1E8E5A"], ["tec", "Técnicos", "#C98A2E"], ["ativos", "Feitos por ele(a)", "#7B818C"]];
+const TIPOS = [["tel", "Telefone", "#2F6FE8"], ["wa", "WhatsApp", "#1E8E5A"], ["tec", "Técnicos", "#EDBE3B"], ["ativos", "Feitos por ele(a)", "#7B818C"]];
 const somaAt = (a) => (a ? a.tel + a.wa + a.tec + a.ativos : 0);
 const porc = (v) => (v === null || v === undefined ? "—" : `${String(v).replace(".", ",")}%`);
 /** Segundos -> 45s, 2min05s, 14min, 1h20 */
@@ -70,22 +70,39 @@ function Etiquetas({ a }) {
 
 /** Barras por dia ou por mês. No dia sem trabalho entra o motivo no lugar da barra. */
 function Colunas({ itens, onAbrir }) {
-  const max = Math.max(1, ...itens.map((i) => Math.max(i.valor, i.media || 0)));
+  // duas colunas por período, cada uma com a sua escala: há muito menos O.S. do que atendimento
+  const duas = itens.some((i) => i.os !== undefined);
+  const teto = (v, m) => Math.max(1, ...itens.map((i) => Math.max(i[v] || 0, i[m] || 0)));
+  const max = teto("valor", "media");
+  const maxOs = teto("os", "osMedia");
   const alt = (v) => (150 * v) / max;
+  const altOs = (v) => (105 * v) / maxOs; // mais baixa que a de atendimentos
+  const curto = (v) => (v > 9999 ? `${Math.round(v / 1000)}k` : v);
+  const media = (v) => (v ? `, média da equipe ${dec(v)}` : "");
   return (
     <>
-      <div className="pr-colunas">
+      <div className={`pr-colunas${itens.length > 20 ? " muitas" : ""}`}>
         {itens.map((i, k) => {
-          const parado = i.ausencia && !i.valor;
-          const texto = `${i.titulo}: ${parado ? AUS[i.ausencia] : `${i.partes ? `${num(i.valor)} atendimentos (${TIPOS.filter(([k]) => i.partes[k]).map(([k, n]) => `${n.toLowerCase()} ${i.partes[k]}`).join(", ")})` : `${i.valor} O.S.`}`}${!parado && i.media ? `, média da equipe ${dec(i.media)}` : ""}${i.nota ? ", com anotação" : ""}`;
+          const parado = i.ausencia && !i.valor && !i.os;
+          const lido = i.partes ? `${num(i.valor)} atendimentos${i.valor ? ` (${TIPOS.filter(([t]) => i.partes[t]).map(([t, n]) => `${n.toLowerCase()} ${i.partes[t]}`).join(", ")})` : ""}` : `${i.valor} O.S.`;
+          const texto = `${i.titulo}: ${parado ? AUS[i.ausencia] : `${lido}${media(i.media)}${duas ? `; ${num(i.os)} O.S.${media(i.osMedia)}` : ""}`}${i.nota ? ", com anotação" : ""}`;
           return (
             <button key={i.id} type="button" title={texto} aria-label={texto} aria-pressed={!!i.ativo} onClick={() => onAbrir(i.id)}>
-              <div className="pr-area">
+              <div className={`pr-area${duas && !parado ? " duas" : ""}`}>
                 {parado ? <span className={`pr-aus ${i.ausencia}`}>{AUS[i.ausencia]}</span> : (
                   <>
-                    {i.valor > 0 && <span className="pr-valor">{i.valor > 9999 ? `${Math.round(i.valor / 1000)}k` : i.valor}</span>}
-                    {i.partes ? <span className="pr-pilha">{TIPOS.map(([k, , cor]) => i.partes[k] > 0 && <i key={k} style={{ height: alt(i.partes[k]), background: cor }} />)}</span> : <span className="pr-barra" style={{ height: alt(i.valor) }} />}
-                    {i.media > 0 && <span className="pr-media" style={{ bottom: alt(i.media) }} />}
+                    <div className="pr-col">
+                      {i.valor > 0 && <span className="pr-valor">{curto(i.valor)}</span>}
+                      {i.partes ? <span className="pr-pilha">{TIPOS.map(([t, , cor]) => i.partes[t] > 0 && <i key={t} style={{ height: alt(i.partes[t]), background: cor }} />)}</span> : <span className="pr-barra" style={{ height: alt(i.valor) }} />}
+                      {i.media > 0 && <span className="pr-media" style={{ bottom: alt(i.media) }} />}
+                    </div>
+                    {duas && (
+                      <div className="pr-col os">
+                        {i.os > 0 && <span className="pr-valor">{curto(i.os)}</span>}
+                        <span className="pr-barra" style={{ height: altOs(i.os) }} />
+                        {i.osMedia > 0 && <span className="pr-media" style={{ bottom: altOs(i.osMedia) }} />}
+                      </div>
+                    )}
                   </>
                 )}
               </div>
@@ -96,24 +113,24 @@ function Colunas({ itens, onAbrir }) {
           );
         })}
       </div>
-      {itens.some((i) => i.partes) && <div className="pr-legenda" style={{ marginTop: 8 }}>{TIPOS.map(([k, n, cor]) => <span key={k}><i style={{ background: cor }} />{n}</span>)}</div>}
-      <p className="pr-mudo" style={{ margin: "8px 0 0" }}>Linha tracejada: média por pessoa da equipe. ● marca dia com anotação. FS é folga sindicato.</p>
+      {itens.some((i) => i.partes) && <div className="pr-legenda" style={{ marginTop: 8 }}>{TIPOS.map(([k, n, cor]) => <span key={k}><i style={{ background: cor }} />{n}</span>)}{duas && <span><i style={{ background: "var(--primary-ink)" }} />O.S. abertas</span>}</div>}
+      <p className="pr-mudo" style={{ margin: "8px 0 0" }}>{duas && "A coluna das O.S. tem escala própria: compare pelo número em cima. "}Linha tracejada: média por pessoa da equipe. ● marca dia com anotação. FS é folga sindicato.</p>
     </>
   );
 }
 
 const ZERO = { tel: 0, wa: 0, tec: 0, ativos: 0 };
 const mais = (a, b) => (b ? { tel: a.tel + b.tel, wa: a.wa + b.wa, tec: a.tec + b.tec, ativos: a.ativos + b.ativos } : a);
-/** Valor da barra: atendimentos (empilhados por canal) ou O.S. */
-const medida = (at, partes, os) => (at ? { valor: somaAt(partes), partes: partes || ZERO } : { valor: os });
+/** Colunas do período: atendimentos (empilhados por canal) e O.S. Sem Comunica, só as O.S. */
+const medida = (at, partes, media, os, osMedia) => (at ? { valor: somaAt(partes), partes: partes || ZERO, media, os, osMedia } : { valor: os, media: osMedia, os: undefined });
 
-const porDia = (dias, ativo, at) => dias.map((d) => ({ id: d.data, titulo: `${formatBR(d.data)}, ${weekdayAbbrev(d.data).toLowerCase()}`, rotulo: String(Number(d.data.slice(8))), ...medida(at, d.at, d.os), media: at ? d.at_media : d.media, ausencia: d.ausencia, nota: d.nota, ativo: d.data === ativo }));
+const porDia = (dias, ativo, at) => dias.map((d) => ({ id: d.data, titulo: `${formatBR(d.data)}, ${weekdayAbbrev(d.data).toLowerCase()}`, rotulo: String(Number(d.data.slice(8))), ...medida(at, d.at, d.at_media, d.os, d.media), ausencia: d.ausencia, nota: d.nota, ativo: d.data === ativo }));
 
 function porMes({ dias, meses: medias }, ativo, at) {
   const ano = dias[0].data.slice(0, 4);
   const meses = {};
   // os 12 meses aparecem sempre, mesmo os que ainda não têm dado
-  MESES.forEach((nome, i) => { const m = `${ano}-${String(i + 1).padStart(2, "0")}`; const md = medias.find((x) => x.mes === m); meses[m] = { id: `${m}-01`, titulo: monthLabel(m), rotulo: nome, os: 0, at: ZERO, fora: 0, nota: false, media: at ? md?.at_media : md?.media, ativo: m === ativo }; });
+  MESES.forEach((nome, i) => { const m = `${ano}-${String(i + 1).padStart(2, "0")}`; const md = medias.find((x) => x.mes === m); meses[m] = { id: `${m}-01`, titulo: monthLabel(m), rotulo: nome, os: 0, at: ZERO, fora: 0, nota: false, atMedia: md?.at_media, osMedia: md?.media, ativo: m === ativo }; });
   dias.forEach((d) => {
     const m = meses[d.data.slice(0, 7)];
     m.os += d.os;
@@ -121,11 +138,11 @@ function porMes({ dias, meses: medias }, ativo, at) {
     if (d.ausencia === "FÉR" || d.ausencia === "AT") m.fora += 1;
     if (d.nota) m.nota = true;
   });
-  return Object.values(meses).map((m) => ({ ...m, ...medida(at, m.at, m.os), extra: m.fora ? `-${m.fora}d` : "" }));
+  return Object.values(meses).map((m) => ({ ...m, ...medida(at, m.at, m.atMedia, m.os, m.osMedia), extra: m.fora ? `-${m.fora}d` : "" }));
 }
 
 /** Uma barra por ano, a partir de 2026. */
-const porAno = (anos, ativo, at) => anos.map((d) => { const a = d.ini.slice(0, 4); return { id: `${a}-01-01`, titulo: a, rotulo: a, ...medida(at, d.dias.reduce((t, x) => mais(t, x.at), ZERO), d.os.abertas), media: at ? d.atend?.media_total : d.media?.abertas, nota: d.anotacoes.length > 0, ativo: a === ativo }; });
+const porAno = (anos, ativo, at) => anos.map((d) => { const a = d.ini.slice(0, 4); return { id: `${a}-01-01`, titulo: a, rotulo: a, ...medida(at, d.dias.reduce((t, x) => mais(t, x.at), ZERO), d.atend?.media_total, d.os.abertas, d.media?.abertas), nota: d.anotacoes.length > 0, ativo: a === ativo }; });
 
 /** Números do Comunica no período: WhatsApp, telefone, satisfação, motivo, retorno e técnicos. */
 function Atendimentos({ d }) {
@@ -207,7 +224,7 @@ function porHora({ horas, media_horas: medias }, ativa) {
   return Array.from({ length: Math.max(...todas) - ini + 1 }, (_, k) => {
     const hora = ini + k;
     const h = horas.find((x) => x.hora === hora);
-    return { id: hora, titulo: `${hora}h às ${hora + 1}h`, rotulo: `${hora}h`, ...medida(true, h, 0), media: medias.find((m) => m.hora === hora)?.media, ativo: hora === ativa };
+    return { id: hora, titulo: `${hora}h às ${hora + 1}h`, rotulo: `${hora}h`, ...medida(true, h, medias.find((m) => m.hora === hora)?.media), ativo: hora === ativa };
   });
 }
 
@@ -308,12 +325,11 @@ function Individual({ base, pessoa, setPessoa, tipo, hora, dia, abrir, controles
   const anos = [];
   for (let a = 2026; a <= Number(base.hoje.slice(0, 4)); a += 1) anos.push(String(a));
   const janela = useVarios(tipo === "ano" ? anos.map((a) => url(...intervalo("ano", `${a}-01-01`, base.hoje))) : [url(...intervalo(tipo === "dia" ? "mes" : "ano", dia, base.hoje))], versao);
-  const [modo, setModo] = useState("at"); // o que o gráfico mostra
   const mudou = useCallback(() => setVersao((v) => v + 1), []);
   if (erro) return <ErrorBox error={erro} />;
   if (!d) return <Spinner />;
   const { os, media, atend } = d;
-  const at = !!atend && (hora || modo === "at");
+  const at = !!atend;
   const hojeAus = tipo === "dia" ? d.dias[0]?.ausencia : null;
   const doGrafico = hora ? (atend ? porHora(atend, h) : []) : !janela?.length ? null : tipo === "ano" ? porAno(janela, dia.slice(0, 4), at) : tipo === "mes" ? porMes(janela[0], dia.slice(0, 7), at) : porDia(janela[0].dias, dia, at);
   const eq = (v, sufixo = "") => (media && v !== null && v !== undefined ? `equipe ${dec(v)}${sufixo}` : "");
@@ -347,10 +363,9 @@ function Individual({ base, pessoa, setPessoa, tipo, hora, dia, abrir, controles
       </div>
       <div className="card" style={{ marginTop: 16 }}>
         <div className="pr-topo">
-          <h3 className="pr-titulo">{at || hora ? "Atendimentos" : "O.S. abertas"} {hora ? `por hora em ${formatBR(dia)}` : tipo === "ano" ? "por ano" : tipo === "mes" ? `por mês em ${dia.slice(0, 4)}` : `por dia em ${monthLabel(dia.slice(0, 7))}`}</h3>
-          {atend && !hora && <div className="ft-seg" role="group" aria-label="O que o gráfico mostra">{[["at", "Atendimentos"], ["os", "O.S."]].map(([k, l]) => <button key={k} type="button" className={modo === k ? "on" : ""} aria-pressed={modo === k} onClick={() => setModo(k)}>{l}</button>)}</div>}
+          <h3 className="pr-titulo">{hora ? "Atendimentos" : at ? "Atendimentos e O.S." : "O.S. abertas"} {hora ? `por hora em ${formatBR(dia)}` : tipo === "ano" ? "por ano" : tipo === "mes" ? `por mês em ${dia.slice(0, 4)}` : `por dia em ${monthLabel(dia.slice(0, 7))}`}</h3>
         </div>
-        <p className="pr-mudo" style={{ margin: 0 }}>{hora ? "Pela hora em que o atendimento foi aberto. Clique na hora para ver o relatório só dela; clique de novo para voltar ao dia inteiro." : tipo === "ano" ? "Clique no ano para ver o resumo dele." : tipo === "mes" ? "Clique no mês para ver o resumo dele. Em azul, os dias de férias ou atestado." : "Clique no dia para ver o resumo dele."} {hora && !atend ? "Aparece depois da importação do Comunica." : at ? `Dados do Comunica até ${formatBR(atend.ate)}.` : `O histórico de O.S. começa em ${formatBR(d.inicio_os)}.`}</p>
+        <p className="pr-mudo" style={{ margin: 0 }}>{hora ? "Pela hora em que o atendimento foi aberto. Clique na hora para ver o relatório só dela; clique de novo para voltar ao dia inteiro." : tipo === "ano" ? "Clique no ano para ver o resumo dele." : tipo === "mes" ? "Clique no mês para ver o resumo dele. Em azul, os dias de férias ou atestado." : "Clique no dia para ver o resumo dele."} {hora && !atend ? "Aparece depois da importação do Comunica." : at ? `Dados do Comunica até ${formatBR(atend.ate)}.${hora ? "" : ` O.S. desde ${formatBR(d.inicio_os)}.`}` : `O histórico de O.S. começa em ${formatBR(d.inicio_os)}.`}</p>
         {!doGrafico ? <Spinner /> : !doGrafico.length ? <div className="empty">Nenhum atendimento da equipe neste dia.</div> : <Colunas itens={doGrafico} onAbrir={hora ? (x) => setHoraSel(x === h ? null : x) : abrir} />}
       </div>
       {atend && <Atendimentos d={d} />}

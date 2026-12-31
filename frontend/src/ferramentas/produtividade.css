@@ -54,3 +54,7 @@
 .pr-alerta { margin: 14px 0 0; padding: 10px 13px; border-left: 4px solid #C98A2E; border-radius: 8px; background: #FDF3DF; color: #6B4508; font-size: 13px; line-height: 1.5; }
 @media (max-width: 760px) { .pr-topo > .pr-controles, .pr-periodo { justify-content: flex-start; } .pr-periodo small { text-align: left; } }
 .pr-real { font: 600 13px Inter, sans-serif; margin-left: 8px; padding: 2px 8px; border-radius: 99px; background: #EEF0F3; color: #4A5160; white-space: nowrap; } .pr-real.bom { background: #E3F4EA; color: #17744A; } .pr-real.ruim { background: #FBE9EC; color: #A32E42; }
+.pr-col { position: relative; height: 100%; width: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-width: 0; }
+.pr-area.duas { flex-direction: row; gap: 3px; padding: 0 8%; max-width: 300px; margin: 0 auto; } .duas .pr-col { flex: 1.7 1 0; } .duas .pr-col.os { flex: 1 1 0; } .duas .pr-pilha, .duas .pr-barra { width: 100%; } .duas .pr-media { left: -1px; right: -1px; } .pr-col.os .pr-valor { color: var(--primary-ink); }
+.muitas .pr-area.duas { gap: 1px; padding: 0; } .muitas .duas .pr-valor { font-size: 10.5px; letter-spacing: -.02em; } .muitas .duas .pr-col { flex: 1.3 1 0; }
+@media (max-width: 760px) { .muitas .duas .pr-valor { display: none; } }
