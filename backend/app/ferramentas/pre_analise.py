@@ -27,6 +27,19 @@ _PROC = re.compile(r"PROCEDIMENTOS REALIZADOS ?:(.*?)" + _FIM)
 _FIBRA = re.compile(r"FIBRA ONU ?:(.*?)(VARIACAO|EQUIPAMENTO|AGENDAMENTO|=|$)")
 _REINC = re.compile(r"REINCIDENCIA OS ?:(.*?)(QUANTIDADE|DISPONIB|$)")
 _DBM = re.compile(r"(^|[^\d/.])- ?([1-4]\d([.,]\d+)?)(?![\d/:-])|([1-4]\d([.,]\d+)?) ?DBM")
+# Campos dos modelos de abertura de 31/12/2026. O nome do campo já traz a palavra procurada ("Cabos reconectados:"),
+# então campo em branco ou opção não marcada sai do texto antes de conferir. Campo novo no IXC entra aqui.
+_CAMPO = re.compile(
+    r"\b(RELATO DO CLIENTE|DESDE QUANDO OU COM QUE FREQUENCIA|ONDE OCORRE|MASSIVA OU MANUTENCAO NA REGIAO \(REPORTS\)|REPORTS \(MANUTENCAO NA REGIAO\)|CLIENTES DA MESMA CTO|"
+    r"LUZES DA ONU E DO ROTEADOR|CABOS RECONECTADOS|LOGIN|VELOCIDADE MEDIDA|O QUE FOI FEITO E O RESULTADO|MOTIVO DA VISITA|"
+    r"STB REINICIADO|CANAIS COM PROBLEMA|QUANTAS TVS COM PROBLEMA|CAMERA \(NUMERO OU NOME E LOCAL\)|O QUE APRESENTA|IMAGEM ANEXADA|"
+    r"APARECE NO ROTEADOR|RESPONDE AO PING|FONTE OU SWITCH POE|SENSOR \(NUMERO E NOME\)|LOCAL DO SENSOR|CENTRAL|N[Oº°] DO CLIENTE OU RAMAL|"
+    r"NUMERO USADO NO TESTE|RAMAL REGISTRADO|SENHA SIP|IP SERVIDOR|APARELHO \(MARCA/MODELO\)|TESTADO EM OUTRO APARELHO OU SOFTPHONE|"
+    r"CAUSA ENCONTRADA|O QUE RESOLVEU|CLIENTE TESTOU E CONFIRMOU|REINCIDENTE) ?:")
+_SECAO = re.compile(r"=+|PROCEDIMENTOS REALIZADOS ?:|ANALISE TECNICA|EQUIPAMENTO (ONU|ROTEADOR)|AGENDAMENTO ?:|\b(IP|PORTA|MAC) ?:")
+_OPCAO = (r"(SIM|NAO CONFERIDO|NAO FAZ|NAO RECEBE|NAO GRAVA|NAO ARMA|NAO|WI-FI|CABO|TODOS OS APARELHOS|TODOS|SO EM|SO|SEM EVENTO|COM EVENTO|NORMAIS|AFETADOS|"
+          r"AUTENTICADO|DESCONECTADO|SEM IMAGEM|TRAVANDO|LIGADO|APAGADO|OFFLINE|ONLINE|DISPARO FALSO|BATERIA|MUDO|CAI|OUTRO)\b(, (MOTIVO|EVENTO))? ?:?")
+_NAO_MARCADA = re.compile(r"\[ ?\] ?" + _OPCAO + r"|\[ ?X ?\] ?NAO CONFERIDO")
 # alarme do monitoramento ou pedido do CCO: não houve cliente na linha para olhar luz, cabo e tomada
 _MONITOR = re.compile(r"\bPRTG\b|TICKET ?#|\bCCO\b|ZABBIX|\bPING\b|PERDA DE PACOTE|LINK DEDICADO|\bALARMAD")
 
@@ -149,6 +162,21 @@ def _plano(s) -> str:
     return re.sub(r"\s+", " ", "".join(c for c in s if not unicodedata.combining(c))).strip().upper()
 
 
+def _sem_campos_vazios(t: str) -> tuple[str, set]:
+    """Texto só com os campos respondidos, e os nomes dos que ficaram em branco."""
+    partes, vazios, fim = [], set(), 0
+    for m in _CAMPO.finditer(t):
+        partes.append(t[fim:m.start()])
+        limites = [x.start() for x in (_CAMPO.search(t, m.end()), _SECAO.search(t, m.end())) if x]
+        fim = min(limites, default=len(t))
+        valor = re.sub(r"\s+", " ", _NAO_MARCADA.sub(" ", t[m.end():fim])).strip(" /.,-")
+        if re.search(r"[A-Z0-9]", valor):
+            partes.append(f"{m[0]} {valor} ")
+        else:
+            vazios.add(m[1])
+    return "".join(partes) + t[fim:], vazios
+
+
 def _vazio(s: str) -> bool:
     return len(re.sub(r"[^A-Z0-9]|DBM", "", s)) == 0
 
@@ -174,6 +202,7 @@ def conferir(texto: str | None, motivo: str | None) -> dict:
     t, m = _plano(texto), _plano(motivo)
     if not t:
         return {"nivel": "sem_texto", "falta": [], "confira": [], "escrita": [], "tecnico": None}
+    t, vazios = _sem_campos_vazios(t)
     falta, confira = [], []
     desc, proc, fibra, reinc = _DESC.search(t), _PROC.search(t), _FIBRA.search(t), _REINC.search(t)
     livre = re.sub(r"\s+", " ", _ROTULOS.sub(" ", t)).strip()
@@ -181,10 +210,10 @@ def conferir(texto: str | None, motivo: str | None) -> dict:
     sem_equip = re.sub(r"\b(ONU|ROTEADOR) ?:.{0,90}?MAC ?: ?\S*", " ", re.sub(r"(ANALISE TECNICA|EQUIPAMENTO ONU).*?(AGENDAMENTO ?:|$)", " ", t))
     sinal = fibra[1] if fibra and not _vazio(fibra[1]) else ""  # "0" e "OFF" valem: foi anotado
     sem_agenda = _ROTULOS.sub(" ", re.sub(r"AGENDAMENTO ?:.*", " ", t))  # a data da visita não é "desde quando"
-    monitor = bool(_MONITOR.search(livre))
-    if (desc and len(desc[2].strip(" .-")) < 5) or len(livre) < 25:
+    monitor = bool(_MONITOR.search(_CAMPO.sub(" ", livre)))  # "Responde ao ping:" é campo do modelo, não alarme
+    if "RELATO DO CLIENTE" in vazios or (desc and len(desc[2].strip(" .-")) < 5) or len(livre) < 25:
         falta.append({"id": "problema", "texto": "O que o cliente relatou", "pop": "campo Descrição da O.S. nos POPs"})
-    if proc and len(proc[1].strip(" .-")) < 5:
+    if "O QUE FOI FEITO E O RESULTADO" in vazios or (proc and len(proc[1].strip(" .-")) < 5):
         falta.append({"id": "feito", "texto": "O que foi feito no atendimento", "pop": "campo Descrição da O.S. nos POPs"})
     itens = next((i for casa, i in REGRAS if casa.search(m)), None)
     tem, faltou = [], []
@@ -213,7 +242,7 @@ def conferir(texto: str | None, motivo: str | None) -> dict:
             confira.append({"id": "sinal_bom", "texto": f"Motivo é LED LOS, mas há sinal anotado ({min(anotadas):g} dBm)", "pop": "PG-ST141 p. 7: LOS aparece como offline"})
     if "LED LOS" in m and re.search(r"TOD[OA]S? APAGAD|SEM LEDS?|NAO LIGA|NENHUMA LUZ", livre):
         confira.append({"id": "energia", "texto": "Motivo é LED LOS, mas o equipamento está apagado: parece energia ou fonte", "pop": TEC})
-    if re.search(r"\bSENHA[\w ]{0,12}: ?\S", t):
+    if re.search(r"\bSENHA(?! SIP\b)[\w ]{0,12}: ?\S", t):  # a senha SIP é do modelo: o técnico usa no local
         confira.append({"id": "senha", "texto": "Há uma senha escrita na O.S.: retire", "pop": "segurança"})
     if reinc and not re.search(r"\[ ?X ?\]|\] ?X", reinc[1]):
         confira.append({"id": "reincidencia", "texto": "Reincidência não marcada", "pop": "modelo de abertura"})

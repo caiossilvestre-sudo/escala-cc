@@ -51,7 +51,8 @@ Cada item mostra a origem: um **POP**, **regra do suporte** (pedido do Caio em 2
 | Telefonia / Life Celular | número, sentido da falha, registro / número, aparelho, chip testado |
 
 - **Escrita** (`ESCRITA`): concordância e grafia mais comuns, com o trecho. Não pega tudo e não conta como informação faltando.
-- **Confira** também avisa: motivo LED LOS com equipamento apagado (parece energia) e senha escrita na O.S.
+- **Confira** também avisa: motivo LED LOS com equipamento apagado (parece energia) e senha escrita na O.S. (a senha SIP não gera aviso: o técnico usa no local).
+- **Modelos de abertura de 31/12/2026**: campo em branco, opção não marcada e "NÃO CONFERIDO" não contam como respondidos. Se um campo do modelo mudar de nome no IXC, ajuste `_CAMPO` em `pre_analise.py`.
 - Motivo fora da tabela aparece como "Sem regra" (se nada geral faltar) e não entra na conta.
 - "Confira" não conta como incompleta: sinal anotado bom com motivo de sinal ruim, desde quando ocorre, cabos no LED LOS, reincidência não marcada.
 - Alarme do monitoramento (PRTG, ticket, CCO) não é cobrado de luz, cabo e tomada: não havia cliente na linha.
